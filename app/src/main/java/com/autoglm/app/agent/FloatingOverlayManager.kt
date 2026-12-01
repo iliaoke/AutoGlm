@@ -203,14 +203,14 @@ class FloatingOverlayManager(
             var initialTouchX = 0f
             var initialTouchY = 0f
 
-            topBar.setOnTouchListener { _, event ->
+            val dragListener = View.OnTouchListener { _, event ->
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         initialX = params.x
                         initialY = params.y
                         initialTouchX = event.rawX
                         initialTouchY = event.rawY
-                        false
+                        true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         params.x = initialX + (event.rawX - initialTouchX).toInt()
@@ -224,6 +224,8 @@ class FloatingOverlayManager(
                     else -> false
                 }
             }
+            topBar.setOnTouchListener(dragListener)
+            statusTv.setOnTouchListener(dragListener)
 
             try {
                 windowManager.addView(root, params)
