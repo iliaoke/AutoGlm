@@ -67,6 +67,7 @@ class PhoneAgent:
         agent_config: AgentConfig | None = None,
         confirmation_callback: Callable[[str], bool] | None = None,
         takeover_callback: Callable[[str], None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
     ):
         self.model_config = model_config or ModelConfig()
         self.agent_config = agent_config or AgentConfig()
@@ -77,6 +78,7 @@ class PhoneAgent:
             confirmation_callback=confirmation_callback,
             takeover_callback=takeover_callback,
         )
+        self._should_stop = should_stop
 
         self._context: list[dict[str, Any]] = []
         self._step_count = 0
@@ -94,6 +96,9 @@ class PhoneAgent:
         self._context = []
         self._step_count = 0
 
+        if self._should_stop and self._should_stop():
+            return "Task cancelled by user"
+
         # First step with user prompt
         result = self._execute_step(task, is_first=True)
 
@@ -102,6 +107,9 @@ class PhoneAgent:
 
         # Continue until finished or max steps reached
         while self._step_count < self.agent_config.max_steps:
+            if self._should_stop and self._should_stop():
+                return "Task cancelled by user"
+
             result = self._execute_step(is_first=False)
 
             if result.finished:

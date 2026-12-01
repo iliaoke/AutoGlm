@@ -2,24 +2,25 @@ package com.example.autoglm
 
 import android.content.Context
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 object Adb {
     /**
-     * 原始命令执行器：不带任何环境变量优化，仅透传参数和返回原始日志
+     * 执行 ADB 命令，支持超时保护，避免无线配对/连接卡死
      */
     fun exec(
         ctx: Context,
         args: List<String>,
         input: String? = null,
+        timeoutSeconds: Long = 15L,
         onLine: ((String) -> Unit)? = null
     ): String {
         val adbPath = File(ctx.applicationInfo.nativeLibraryDir, "libadb.so").absolutePath
-        
+
         val process = ProcessBuilder(listOf(adbPath) + args)
             .redirectErrorStream(true)
             .start()
 
-        // 原始输入处理
         input?.let {
             try {
                 process.outputStream.bufferedWriter().use { w ->
@@ -27,17 +28,30 @@ object Adb {
                     w.newLine()
                     w.flush()
                 }
-            } catch (e: Exception) {}
-        } ?: try { process.outputStream.close() } catch (e: Exception) {}
+            } catch (_: Exception) {}
+        } ?: try { process.outputStream.close() } catch (_: Exception) {}
 
         val output = StringBuilder()
-        // 原始输出读取
-        process.inputStream.bufferedReader().forEachLine { line ->
-            onLine?.invoke(line)
-            output.append(line).append("\n")
+        val readerThread = Thread {
+            try {
+                process.inputStream.bufferedReader().use { reader ->
+                    reader.forEachLine { line ->
+                        onLine?.invoke(line)
+                        output.append(line).append("\n")
+                    }
+                }
+            } catch (_: Exception) {}
         }
-        
-        process.waitFor()
+        readerThread.start()
+
+        val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+        if (!finished) {
+            process.destroyForcibly()
+            val timeoutMsg = "命令执行超时 (${timeoutSeconds}s): adb ${args.joinToString(" ")}"
+            onLine?.invoke(timeoutMsg)
+            output.append(timeoutMsg).append("\n")
+        }
+        readerThread.join(1000L)
         return output.toString().trim()
     }
 

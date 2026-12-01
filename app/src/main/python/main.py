@@ -8,9 +8,67 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from urllib.parse import urlparse
 
 from openai import OpenAI
+
+_stop_event = threading.Event()
+_log_callback = None
+
+
+def request_stop():
+    """Signal the running agent to stop after the current step."""
+    _stop_event.set()
+
+
+def set_log_callback(callback):
+    """Register a callback(str) to receive real-time stdout logs."""
+    global _log_callback
+    _log_callback = callback
+
+
+class _CallbackWriter:
+    """Tee stdout to both original stream and Kotlin log callback."""
+
+    def __init__(self, original, callback):
+        self._original = original
+        self._callback = callback
+
+    def write(self, text):
+        if self._original:
+            self._original.write(text)
+        if text and self._callback:
+            try:
+                if callable(self._callback):
+                    self._callback(text)
+                elif hasattr(self._callback, "invoke"):
+                    self._callback.invoke(text)
+            except Exception:
+                pass
+        return len(text)
+
+    def flush(self):
+        if self._original:
+            self._original.flush()
+
+
+def _mask_sensitive_args(args_list: list[str]) -> list[str]:
+    """Mask --apikey value before printing debug arguments."""
+    masked = []
+    mask_next = False
+    for item in args_list:
+        if mask_next:
+            masked.append("***")
+            mask_next = False
+        elif item == "--apikey":
+            masked.append(item)
+            mask_next = True
+        elif item.startswith("--apikey="):
+            masked.append("--apikey=***")
+        else:
+            masked.append(item)
+    return masked
 
 from phone_agent import PhoneAgent
 from phone_agent.agent import AgentConfig
@@ -124,6 +182,18 @@ def check_model_api(base_url: str, model_name: str, api_key: str = "EMPTY") -> b
 
 def main(*argv):
     """Main entry point."""
+    _stop_event.clear()
+    original_stdout = sys.stdout
+    if _log_callback is not None:
+        sys.stdout = _CallbackWriter(original_stdout, _log_callback)
+
+    try:
+        return _run_main(*argv)
+    finally:
+        sys.stdout = original_stdout
+
+
+def _run_main(*argv):
     parser = argparse.ArgumentParser(description="Phone Agent", add_help=False)
     parser.add_argument("--base-url", type=str)
     parser.add_argument("--model", type=str)
@@ -148,7 +218,7 @@ def main(*argv):
         else:
             args_list = sys.argv[1:]
 
-        print(f"Debug: Final args_list: {args_list}")
+        print(f"Debug: Final args_list: {_mask_sensitive_args(args_list)}")
 
         # Use parse_known_args to be extra safe
         args, unknown = parser.parse_known_args(args_list)
@@ -164,7 +234,7 @@ def main(*argv):
             return "Error: No task provided."
 
     except SystemExit as e:
-        return f"Argument parsing failed with SystemExit (code {e.code}). Args: {args_list}"
+        return f"Argument parsing failed with SystemExit (code {e.code})."
     except Exception as e:
         return f"Error parsing arguments: {e}"
 
@@ -178,36 +248,36 @@ def main(*argv):
     if device_type != DeviceType.IOS: set_device_type(device_type)
 
     # 自动选择设备逻辑 (解决 "more than one device" 报错)
+    device_verified = False
     if device_type == DeviceType.ADB and not args.device_id:
         try:
             from phone_agent.adb.connection import list_devices
             connected_devices = list_devices()
             if connected_devices:
                 # 选取第一个状态为 "device" 的设备
-                target_dev = None
                 for dev in connected_devices:
                     if dev.status == "device":
-                        target_dev = dev
+                        args.device_id = dev.device_id
+                        device_verified = True
+                        print(f"💡 Auto-selected device: {args.device_id}")
                         break
-
-                if target_dev:
-                    args.device_id = target_dev.device_id
-                    print(f"💡 Auto-selected device: {args.device_id}")
         except Exception as e:
             print(f"⚠️ Auto-selection failed: {e}")
 
-    # Validate
-    if not check_system_requirements(device_type, adb_path=os.environ["PHONE_AGENT_ADB_PATH"]):
-        return "Error: System requirements not met."
-
-    if not check_model_api(args.base_url, args.model, args.apikey):
-        return "Error: Model API unreachable."
+    # Validate only if device wasn't already verified
+    if not device_verified:
+        if not check_system_requirements(device_type, adb_path=os.environ["PHONE_AGENT_ADB_PATH"]):
+            return "Error: System requirements not met."
 
     # Run
     model_config = ModelConfig(base_url=args.base_url, model_name=args.model, api_key=args.apikey, lang=args.lang)
     agent_config = AgentConfig(max_steps=args.max_steps, device_id=args.device_id, verbose=not args.quiet, lang=args.lang)
 
-    agent = PhoneAgent(model_config=model_config, agent_config=agent_config)
+    agent = PhoneAgent(
+        model_config=model_config,
+        agent_config=agent_config,
+        should_stop=_stop_event.is_set,
+    )
     print(f"\n🚀 Phone Agent started (Device: {args.device_id or 'Auto'}). Task: {args.task}")
 
     try:
