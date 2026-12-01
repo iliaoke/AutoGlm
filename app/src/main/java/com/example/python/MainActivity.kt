@@ -55,7 +55,12 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun openDeveloperOptions(context: Context) {
+    val fragmentArgs = Bundle().apply {
+        putString(":settings:fragment_args_key", "toggle_adb_wireless")
+    }
     val devIntent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
+        putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+        putExtra(":settings:show_fragment_args", fragmentArgs)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     try {
