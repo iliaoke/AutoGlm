@@ -9,6 +9,14 @@ from typing import Optional
 def type_text(text: str, device_id: str | None = None) -> None:
     """
     Type text into the currently focused input field using ADB Keyboard.
+
+    Args:
+        text: The text to type.
+        device_id: Optional ADB device ID for multi-device setups.
+
+    Note:
+        Requires ADB Keyboard to be installed on the device.
+        See: https://github.com/nicnocquee/AdbKeyboard
     """
     adb_prefix = _get_adb_prefix(device_id)
     encoded_text = base64.b64encode(text.encode("utf-8")).decode("utf-8")
@@ -33,6 +41,9 @@ def type_text(text: str, device_id: str | None = None) -> None:
 def clear_text(device_id: str | None = None) -> None:
     """
     Clear text in the currently focused input field.
+
+    Args:
+        device_id: Optional ADB device ID for multi-device setups.
     """
     adb_prefix = _get_adb_prefix(device_id)
 
@@ -46,6 +57,12 @@ def clear_text(device_id: str | None = None) -> None:
 def detect_and_set_adb_keyboard(device_id: str | None = None) -> str:
     """
     Detect current keyboard and switch to ADB Keyboard if needed.
+
+    Args:
+        device_id: Optional ADB device ID for multi-device setups.
+
+    Returns:
+        The original keyboard IME identifier for later restoration.
     """
     adb_prefix = _get_adb_prefix(device_id)
 
@@ -74,6 +91,10 @@ def detect_and_set_adb_keyboard(device_id: str | None = None) -> str:
 def restore_keyboard(ime: str, device_id: str | None = None) -> None:
     """
     Restore the original keyboard IME.
+
+    Args:
+        ime: The IME identifier to restore.
+        device_id: Optional ADB device ID for multi-device setups.
     """
     adb_prefix = _get_adb_prefix(device_id)
 
@@ -83,8 +104,8 @@ def restore_keyboard(ime: str, device_id: str | None = None) -> None:
 
 
 def _get_adb_prefix(device_id: str | None) -> list:
-    """Get ADB command prefix using custom ADB path if available."""
-    adb_path = os.getenv("PHONE_AGENT_ADB_PATH", "adb")
+    """Get ADB command prefix with optional device specifier."""
+    adb_path = os.environ.get("PHONE_AGENT_ADB_PATH", "adb")
     if device_id:
         return [adb_path, "-s", device_id]
     return [adb_path]

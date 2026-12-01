@@ -68,13 +68,9 @@ dependencies {
 }
 chaquopy {
     defaultConfig {
+        version = "3.14"
         pip {
-            install( "openai==1.39.0")
             install("-r", "src/main/python/requirements.txt")
-            install( "src/main/python/.")
-            install("httpx==0.27.2")
         }
-        buildPython("C:/Users/Administrator/AppData/Local/Programs/Python/Python313/python.exe")
-        version = "3.13"
     }
 }
