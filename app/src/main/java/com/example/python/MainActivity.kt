@@ -31,6 +31,7 @@ import com.example.autoglm.agent.AgentForegroundService
 import com.example.autoglm.agent.AgentServiceState
 import com.example.autoglm.ui.theme.PythonTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -95,7 +96,11 @@ fun AgentRunnerScreen(modifier: Modifier = Modifier) {
 
     val startPairingFlow = {
         ContextCompat.startForegroundService(context, AdbPairingService.startIntent(context))
-        openDeveloperOptions(context)
+        scope.launch {
+            delay(350L)
+            openDeveloperOptions(context)
+        }
+        Unit
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
