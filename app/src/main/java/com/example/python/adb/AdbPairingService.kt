@@ -16,12 +16,15 @@ import com.example.autoglm.Adb
 import com.example.autoglm.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 object AdbPairingState {
@@ -67,6 +70,7 @@ class AdbPairingService : Service() {
 
     private var pairingMdns: AdbMdns? = null
     private var connectMdns: AdbMdns? = null
+    private var mdnsPollJob: Job? = null
     @Volatile
     private var foundHost: String? = null
     @Volatile
@@ -109,7 +113,7 @@ class AdbPairingService : Service() {
         AdbPairingState.emitLog("--- 开始监听无线配对服务，请在“无线调试”中点击“使用配对码配对设备” ---\n")
         startForegroundCompat(buildSearchingNotification())
 
-        pairingMdns = AdbMdns(this, AdbMdns.TLS_PAIRING) { host, port ->
+        val onPairingFound: (String, Int) -> Unit = { host, port ->
             if (foundHost != host || foundPort != port) {
                 foundHost = host
                 foundPort = port
@@ -117,7 +121,35 @@ class AdbPairingService : Service() {
                 AdbPairingState.updateStatus("已发现配对服务 ($host:$port)，请在通知栏输入配对码")
                 notificationManager.notify(NOTIFICATION_ID, buildInputCodeNotification(host, port))
             }
-        }.also { it.start() }
+        }
+
+        pairingMdns = AdbMdns(this, AdbMdns.TLS_PAIRING, onPairingFound).also { it.start() }
+        startAdbMdnsPolling("_adb-tls-pairing._tcp", onPairingFound)
+    }
+
+    private fun startAdbMdnsPolling(serviceType: String, onFound: (String, Int) -> Unit) {
+        mdnsPollJob?.cancel()
+        mdnsPollJob = serviceScope.launch {
+            val regex = Regex("""(\d+\.\d+\.\d+\.\d+):(\d+)""")
+            while (isActive) {
+                try {
+                    val out = Adb.exec(this@AdbPairingService, listOf("mdns", "services"), timeoutSeconds = 5L)
+                    for (line in out.lines()) {
+                        if (serviceType in line) {
+                            val match = regex.find(line)
+                            if (match != null) {
+                                val host = match.groupValues[1]
+                                val port = match.groupValues[2].toIntOrNull() ?: 0
+                                if (port > 0) {
+                                    onFound(host, port)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+                delay(1500L)
+            }
+        }
     }
 
     private fun handleReply(intent: Intent) {
@@ -134,11 +166,11 @@ class AdbPairingService : Service() {
             return
         }
 
-        notificationManager.notify(NOTIFICATION_ID, buildWorkingNotification("正在配对 ($host:$port)..."))
+        notificationManager.notify(NOTIFICATION_ID, buildWorkingNotification("正在配对 (127.0.0.1:$port)..."))
         AdbPairingState.updateStatus("正在配对...")
 
         serviceScope.launch {
-            val output = Adb.pair(this@AdbPairingService, "$host:$port", code) { line ->
+            val output = Adb.pair(this@AdbPairingService, "127.0.0.1:$port", code) { line ->
                 AdbPairingState.emitLog("$line\n")
             }
             if (output.contains("Successfully paired", ignoreCase = true)) {
@@ -167,36 +199,43 @@ class AdbPairingService : Service() {
 
     private fun discoverAndConnect() {
         connectMdns?.stop()
+        mdnsPollJob?.cancel()
         var connected = false
-        connectMdns = AdbMdns(this, AdbMdns.TLS_CONNECT) { host, port ->
-            if (connected) return@AdbMdns
-            connected = true
-            connectMdns?.stop()
-            serviceScope.launch {
-                val out = Adb.connect(this@AdbPairingService, "$host:$port") { line ->
-                    AdbPairingState.emitLog("$line\n")
+        val onConnectFound: (String, Int) -> Unit = { host, port ->
+            if (!connected) {
+                connected = true
+                connectMdns?.stop()
+                mdnsPollJob?.cancel()
+                serviceScope.launch {
+                    val out = Adb.connect(this@AdbPairingService, "127.0.0.1:$port") { line ->
+                        AdbPairingState.emitLog("$line\n")
+                    }
+                    if (out.contains("connected to", ignoreCase = true)) {
+                        AdbPairingState.updateStatus("已连接: 127.0.0.1:$port")
+                        AdbPairingState.emitLog("✅ 无线调试已连接: 127.0.0.1:$port\n")
+                        notificationManager.notify(
+                            NOTIFICATION_ID,
+                            buildResultNotification("连接成功", "已连接到 127.0.0.1:$port，可返回 AutoGLM 执行任务")
+                        )
+                    } else {
+                        AdbPairingState.updateStatus("连接失败，请确认已开启无线调试")
+                        notificationManager.notify(
+                            NOTIFICATION_ID,
+                            buildResultNotification("连接失败", "请确认开发者选项中的“无线调试”已开启")
+                        )
+                    }
+                    stopForeground(STOP_FOREGROUND_DETACH)
+                    stopSelf()
                 }
-                if (out.contains("connected to", ignoreCase = true)) {
-                    AdbPairingState.updateStatus("已连接: $host:$port")
-                    AdbPairingState.emitLog("✅ 无线调试已连接: $host:$port\n")
-                    notificationManager.notify(
-                        NOTIFICATION_ID,
-                        buildResultNotification("连接成功", "已连接到 $host:$port，可返回 AutoGLM 执行任务")
-                    )
-                } else {
-                    AdbPairingState.updateStatus("连接失败，请确认已开启无线调试")
-                    notificationManager.notify(
-                        NOTIFICATION_ID,
-                        buildResultNotification("连接失败", "请确认开发者选项中的“无线调试”已开启")
-                    )
-                }
-                stopForeground(STOP_FOREGROUND_DETACH)
-                stopSelf()
             }
-        }.also { it.start() }
+        }
+        connectMdns = AdbMdns(this, AdbMdns.TLS_CONNECT, onConnectFound).also { it.start() }
+        startAdbMdnsPolling("_adb-tls-connect._tcp", onConnectFound)
     }
 
     private fun stopAllMdns() {
+        mdnsPollJob?.cancel()
+        mdnsPollJob = null
         pairingMdns?.stop()
         pairingMdns = null
         connectMdns?.stop()
