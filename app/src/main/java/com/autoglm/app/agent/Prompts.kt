@@ -77,7 +77,7 @@ object Prompts {
 - do(action="KeyEvent", key="KEYCODE_...")
     发送任意 Android 标准按键事件。
 - do(action="Wait", duration="x seconds")
-    等待页面加载，x为需要等待多少秒。
+    等待页面加载、开屏广告倒计时、动画或接口响应，你可以根据实际情况自主选择等待时间 x（支持 0.5 到 60 秒，例如 "2 seconds"、"5 seconds"、"10 seconds"）。
 - finish(message="xxx")
     finish是结束任务的操作，表示准确完整完成任务，message是终止信息。
 

@@ -98,7 +98,8 @@ class PhoneAgent(
         val actionHandler = ActionHandler(
             device = device,
             onLog = onLog,
-            onTakeOver = { msg -> awaitTakeOver(msg) }
+            onTakeOver = { msg -> awaitTakeOver(msg) },
+            isStopRequested = { stopRequested.get() }
         )
 
         for (step in 1..maxSteps) {

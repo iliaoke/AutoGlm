@@ -15,6 +15,7 @@ data class ParsedAction(
 object ActionParser {
     private val strParamRegex = Regex("""(\w+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""")
     private val listParamRegex = Regex("""(\w+)\s*=\s*\[\s*(\d+)\s*,\s*(\d+)\s*]""")
+    private val numParamRegex = Regex("""(\w+)\s*=\s*(\d+(?:\.\d+)?)\b""")
 
     fun parse(raw: String): ParsedAction {
         val trimmed = raw.trim()
@@ -47,6 +48,12 @@ object ActionParser {
                 val y = m.groupValues[3].toIntOrNull() ?: 0
                 params[key] = listOf(x, y)
             }
+            for (m in numParamRegex.findAll(trimmed)) {
+                val key = m.groupValues[1]
+                if (key !in params) {
+                    params[key] = m.groupValues[2]
+                }
+            }
             return ParsedAction(
                 metadata = "do",
                 action = params["action"] as? String,
@@ -61,7 +68,8 @@ object ActionParser {
 class ActionHandler(
     private val device: AdbDevice,
     private val onLog: (String) -> Unit,
-    private val onTakeOver: ((String) -> Boolean)? = null
+    private val onTakeOver: ((String) -> Boolean)? = null,
+    private val isStopRequested: () -> Boolean = { false }
 ) {
     fun execute(action: ParsedAction, screenWidth: Int, screenHeight: Int): ActionResult {
         if (action.metadata == "finish") {
@@ -245,9 +253,24 @@ class ActionHandler(
     }
 
     private fun handleWait(params: Map<String, Any>): ActionResult {
-        val durationStr = (params["duration"] as? String ?: "1").replace("seconds", "").trim()
-        val seconds = durationStr.toDoubleOrNull() ?: 1.0
-        Thread.sleep((seconds * 1000).toLong().coerceAtLeast(500L))
+        val raw = (params["duration"] ?: params["seconds"] ?: "1").toString()
+        val cleaned = raw
+            .replace("seconds", "", ignoreCase = true)
+            .replace("second", "", ignoreCase = true)
+            .replace("sec", "", ignoreCase = true)
+            .replace("s", "", ignoreCase = true)
+            .replace("秒", "")
+            .trim()
+        val seconds = (cleaned.toDoubleOrNull() ?: 1.0).coerceIn(0.5, 60.0)
+        onLog("⏳ 等待 ${"%.1f".format(seconds)} 秒...\n")
+        val endTime = System.currentTimeMillis() + (seconds * 1000).toLong()
+        while (System.currentTimeMillis() < endTime) {
+            if (isStopRequested()) {
+                return ActionResult(false, true, "任务已被用户停止")
+            }
+            val remaining = endTime - System.currentTimeMillis()
+            Thread.sleep(remaining.coerceAtMost(200L).coerceAtLeast(1L))
+        }
         return ActionResult(true, false)
     }
 }
