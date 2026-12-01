@@ -282,55 +282,6 @@ class AdbDevice(
         return true
     }
 
-    fun detectAndSetAdbKeyboard(): String {
-        val currentIme = Adb.exec(
-            context,
-            prefix() + listOf("shell", "settings", "get", "secure", "default_input_method")
-        ).trim()
-        if ("com.android.adbkeyboard/.AdbIME" !in currentIme) {
-            Adb.exec(
-                context,
-                prefix() + listOf("shell", "ime", "set", "com.android.adbkeyboard/.AdbIME")
-            )
-        }
-        typeText("")
-        return currentIme
-    }
-
-    fun clearText() {
-        Adb.exec(
-            context,
-            prefix() + listOf("shell", "am", "broadcast", "-a", "ADB_CLEAR_TEXT")
-        )
-    }
-
-    fun typeText(text: String) {
-        val encoded = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        Adb.exec(
-            context,
-            prefix() + listOf(
-                "shell", "am", "broadcast",
-                "-a", "ADB_INPUT_B64",
-                "--es", "msg", encoded
-            )
-        )
-    }
-
-    fun restoreKeyboard(ime: String) {
-        if (ime.isNotBlank()) {
-            Adb.exec(context, prefix() + listOf("shell", "ime", "set", ime))
-        }
-    }
-
-    fun isAdbKeyboardEnabled(): Boolean {
-        val output = Adb.exec(
-            context,
-            prefix() + listOf("shell", "ime", "list", "-s"),
-            timeoutSeconds = 8L
-        )
-        return "com.android.adbkeyboard/.AdbIME" in output
-    }
-
     fun pasteTextViaClipboard(text: String) {
         val latch = CountDownLatch(1)
         Handler(Looper.getMainLooper()).post {

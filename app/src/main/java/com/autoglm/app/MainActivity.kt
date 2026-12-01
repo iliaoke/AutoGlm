@@ -130,16 +130,6 @@ private fun openBatteryOptimizationSettings(context: Context) {
     }
 }
 
-private fun openInputMethodSettings(context: Context) {
-    try {
-        context.startActivity(
-            Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    } catch (_: Exception) {
-        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-}
-
 private fun openOverlayPermission(context: Context) {
     val intent = Intent(
         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -415,7 +405,6 @@ fun AutoGlmApp() {
                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
                     },
-                    onOpenImeSettings = { openInputMethodSettings(context) },
                     onOpenOverlaySettings = { openOverlayPermission(context) },
                     onOpenBatterySettings = { openBatteryOptimizationSettings(context) },
                     onReloadConfig = {
@@ -760,7 +749,6 @@ private fun SettingsTab(
     onStartPairing: () -> Unit,
     onRequestStorage: () -> Unit,
     onRequestNotification: () -> Unit,
-    onOpenImeSettings: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onReloadConfig: () -> Unit,
@@ -865,13 +853,6 @@ private fun SettingsTab(
                     detail = if (envStatus.overlayGranted) "已开启（支持切出后急停）" else "开启后可在任意界面控制任务",
                     actionLabel = "去开启",
                     onAction = onOpenOverlaySettings
-                )
-                EnvCheckRow(
-                    title = "ADB Keyboard 输入法",
-                    ok = envStatus.adbKeyboardEnabled,
-                    detail = if (envStatus.adbKeyboardEnabled) "已启用" else "未启用时自动降级为剪贴板粘贴",
-                    actionLabel = "去设置",
-                    onAction = onOpenImeSettings
                 )
                 EnvCheckRow(
                     title = "电池优化白名单",

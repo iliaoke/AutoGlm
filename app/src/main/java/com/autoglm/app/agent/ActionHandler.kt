@@ -239,20 +239,8 @@ class ActionHandler(
 
     private fun handleType(params: Map<String, Any>): ActionResult {
         val text = params["text"] as? String ?: ""
-        if (device.isAdbKeyboardEnabled()) {
-            val originalIme = device.detectAndSetAdbKeyboard()
-            Thread.sleep(800L)
-            device.clearText()
-            Thread.sleep(400L)
-            device.typeText(text)
-            Thread.sleep(800L)
-            device.restoreKeyboard(originalIme)
-            Thread.sleep(400L)
-        } else {
-            onLog("ℹ️ 未检测到 ADB Keyboard，自动使用剪贴板粘贴输入文字\n")
-            device.pasteTextViaClipboard(text)
-            Thread.sleep(600L)
-        }
+        device.pasteTextViaClipboard(text)
+        Thread.sleep(600L)
         return ActionResult(true, false)
     }
 

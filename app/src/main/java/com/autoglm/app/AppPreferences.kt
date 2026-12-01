@@ -26,8 +26,7 @@ data class EnvStatus(
     val notificationGranted: Boolean = true,
     val overlayGranted: Boolean = false,
     val batteryUnrestricted: Boolean = false,
-    val onlineDevices: List<String> = emptyList(),
-    val adbKeyboardEnabled: Boolean = false
+    val onlineDevices: List<String> = emptyList()
 )
 
 object AppPreferences {
@@ -206,16 +205,6 @@ object EnvChecker {
             emptyList()
         }
 
-        val adbKeyboardEnabled = if (devices.isNotEmpty()) {
-            try {
-                AdbDevice(context, devices.first()).isAdbKeyboardEnabled()
-            } catch (_: Exception) {
-                false
-            }
-        } else {
-            false
-        }
-
         val overlayGranted = Settings.canDrawOverlays(context)
 
         return EnvStatus(
@@ -223,8 +212,7 @@ object EnvChecker {
             notificationGranted = notificationGranted,
             overlayGranted = overlayGranted,
             batteryUnrestricted = batteryUnrestricted,
-            onlineDevices = devices,
-            adbKeyboardEnabled = adbKeyboardEnabled
+            onlineDevices = devices
         )
     }
 }
