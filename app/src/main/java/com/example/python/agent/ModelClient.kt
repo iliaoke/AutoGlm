@@ -115,12 +115,11 @@ class ModelClient(private val config: ModelConfig) {
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                val errBody = response.body?.string().orEmpty()
+                val errBody = response.body.string()
                 throw IOException("HTTP ${response.code}: $errBody")
             }
 
-            val reader = response.body?.charStream()?.buffered()
-                ?: throw IOException("Empty response body")
+            val reader = response.body.charStream().buffered()
 
             reader.useLines { lines ->
                 for (line in lines) {
