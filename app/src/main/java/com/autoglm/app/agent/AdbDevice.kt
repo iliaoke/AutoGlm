@@ -1,14 +1,20 @@
 package com.autoglm.app.agent
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
 import com.autoglm.app.Adb
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 data class Screenshot(
     val base64Data: String,
@@ -232,5 +238,22 @@ class AdbDevice(
             timeoutSeconds = 8L
         )
         return "com.android.adbkeyboard/.AdbIME" in output
+    }
+
+    fun pasteTextViaClipboard(text: String) {
+        val latch = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("AutoGLM", text))
+            } catch (_: Exception) {
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(2, TimeUnit.SECONDS)
+        Thread.sleep(200L)
+        // KEYCODE_PASTE = 279
+        Adb.exec(context, prefix() + listOf("shell", "input", "keyevent", "279"))
     }
 }

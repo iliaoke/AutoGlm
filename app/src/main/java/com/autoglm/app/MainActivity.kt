@@ -140,6 +140,18 @@ private fun openInputMethodSettings(context: Context) {
     }
 }
 
+private fun openOverlayPermission(context: Context) {
+    val intent = Intent(
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        Uri.parse("package:${context.packageName}")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutoGlmApp() {
@@ -149,6 +161,8 @@ fun AutoGlmApp() {
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var logText by remember { mutableStateOf("") }
     val isRunning by AgentServiceState.isRunning.collectAsState()
+    val isPaused by AgentServiceState.isPaused.collectAsState()
+    val takeOverMessage by AgentServiceState.takeOverMessage.collectAsState()
     val pairingStatus by AdbPairingState.status.collectAsState()
 
     var baseUrl by remember { mutableStateOf(AppPreferences.getBaseUrl(context)) }
@@ -321,6 +335,8 @@ fun AutoGlmApp() {
                         AppPreferences.setTaskInput(context, it)
                     },
                     isRunning = isRunning,
+                    isPaused = isPaused,
+                    takeOverMessage = takeOverMessage,
                     logText = logText,
                     onClearLog = { logText = "" },
                     onCopyLog = {
@@ -360,6 +376,17 @@ fun AutoGlmApp() {
                             )
                         )
                     },
+                    onTogglePause = {
+                        val intent = if (isPaused) {
+                            AgentForegroundService.resumeIntent(context)
+                        } else {
+                            AgentForegroundService.pauseIntent(context)
+                        }
+                        context.startService(intent)
+                    },
+                    onCompleteTakeOver = {
+                        context.startService(AgentForegroundService.completeTakeOverIntent(context))
+                    },
                     onStopTask = {
                         context.startService(AgentForegroundService.stopIntent(context))
                     }
@@ -389,7 +416,15 @@ fun AutoGlmApp() {
                         }
                     },
                     onOpenImeSettings = { openInputMethodSettings(context) },
+                    onOpenOverlaySettings = { openOverlayPermission(context) },
                     onOpenBatterySettings = { openBatteryOptimizationSettings(context) },
+                    onReloadConfig = {
+                        baseUrl = AppPreferences.getBaseUrl(context)
+                        modelName = AppPreferences.getModelName(context)
+                        apiKey = AppPreferences.getApiKey(context)
+                        maxSteps = AppPreferences.getMaxSteps(context)
+                        temperature = AppPreferences.getTemperature(context)
+                    },
                     baseUrl = baseUrl,
                     onBaseUrlChange = {
                         baseUrl = it
@@ -428,12 +463,16 @@ private fun HomeTab(
     taskInput: String,
     onTaskInputChange: (String) -> Unit,
     isRunning: Boolean,
+    isPaused: Boolean,
+    takeOverMessage: String?,
     logText: String,
     onClearLog: () -> Unit,
     onCopyLog: () -> Unit,
     onStartPairing: () -> Unit,
     onAutoConnect: () -> Unit,
     onStartTask: () -> Unit,
+    onTogglePause: () -> Unit,
+    onCompleteTakeOver: () -> Unit,
     onStopTask: () -> Unit
 ) {
     val logScrollState = rememberScrollState()
@@ -512,20 +551,50 @@ private fun HomeTab(
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
+                if (takeOverMessage != null) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "⚠️ 需要人工接管：$takeOverMessage",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Button(
+                                onClick = onCompleteTakeOver,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("我已完成，继续执行")
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = onStartTask,
-                        modifier = Modifier.weight(1f),
-                        enabled = !isRunning
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (isRunning) "任务运行中..." else "开始执行任务")
-                    }
-                    if (isRunning) {
+                    if (!isRunning) {
+                        Button(
+                            onClick = onStartTask,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("开始执行任务")
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = onTogglePause,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isPaused) "继续任务" else "暂停任务")
+                        }
                         FilledTonalButton(
                             onClick = onStopTask,
                             colors = ButtonDefaults.filledTonalButtonColors(
@@ -692,7 +761,9 @@ private fun SettingsTab(
     onRequestStorage: () -> Unit,
     onRequestNotification: () -> Unit,
     onOpenImeSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
+    onReloadConfig: () -> Unit,
     baseUrl: String,
     onBaseUrlChange: (String) -> Unit,
     modelName: String,
@@ -704,10 +775,46 @@ private fun SettingsTab(
     temperature: Float,
     onTemperatureChange: (Float) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showApiKey by remember { mutableStateOf(false) }
     var isTestingApi by remember { mutableStateOf(false) }
     var testResultText by remember { mutableStateOf<String?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importTokenInput by remember { mutableStateOf("") }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text("导入配置口令") },
+            text = {
+                OutlinedTextField(
+                    value = importTokenInput,
+                    onValueChange = { importTokenInput = it },
+                    label = { Text("粘贴 AUTOGLM:... 口令") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2,
+                    maxLines = 4
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val ok = AppPreferences.importConfigToken(context, importTokenInput)
+                    if (ok) {
+                        onReloadConfig()
+                        Toast.makeText(context, "配置导入成功", Toast.LENGTH_SHORT).show()
+                        showImportDialog = false
+                        importTokenInput = ""
+                    } else {
+                        Toast.makeText(context, "口令格式无效，请检查", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("导入") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) { Text("取消") }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -753,9 +860,16 @@ private fun SettingsTab(
                     onAction = onRequestNotification
                 )
                 EnvCheckRow(
+                    title = "悬浮窗权限",
+                    ok = envStatus.overlayGranted,
+                    detail = if (envStatus.overlayGranted) "已开启（支持切出后急停）" else "开启后可在任意界面控制任务",
+                    actionLabel = "去开启",
+                    onAction = onOpenOverlaySettings
+                )
+                EnvCheckRow(
                     title = "ADB Keyboard 输入法",
                     ok = envStatus.adbKeyboardEnabled,
-                    detail = if (envStatus.adbKeyboardEnabled) "已启用" else "文字输入建议启用",
+                    detail = if (envStatus.adbKeyboardEnabled) "已启用" else "未启用时自动降级为剪贴板粘贴",
                     actionLabel = "去设置",
                     onAction = onOpenImeSettings
                 )
@@ -824,7 +938,7 @@ private fun SettingsTab(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilledTonalButton(
@@ -851,6 +965,19 @@ private fun SettingsTab(
                         }
                     ) {
                         Text(if (isTestingApi) "测试中..." else "测试连通性")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val token = AppPreferences.exportConfigToken(context)
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("AutoGLM Config", token))
+                            Toast.makeText(context, "配置口令已复制，可发给朋友导入", Toast.LENGTH_SHORT).show()
+                        }
+                    ) {
+                        Text("分享口令")
+                    }
+                    TextButton(onClick = { showImportDialog = true }) {
+                        Text("导入")
                     }
                 }
 

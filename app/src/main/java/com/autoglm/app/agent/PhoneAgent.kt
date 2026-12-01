@@ -8,16 +8,75 @@ class PhoneAgent(
     private val context: Context,
     private val modelConfig: ModelConfig,
     private val maxSteps: Int = 100,
-    private val onLog: (String) -> Unit
+    private val onLog: (String) -> Unit,
+    private val onStatusChange: (String) -> Unit = {},
+    private val onBeforeScreenshot: () -> Unit = {},
+    private val onAfterScreenshot: () -> Unit = {},
+    private val onTakeOverStateChange: (String?) -> Unit = {}
 ) {
     private val stopRequested = AtomicBoolean(false)
+    private val paused = AtomicBoolean(false)
+    private val waitingTakeOver = AtomicBoolean(false)
+    private val waitLock = Object()
     private val messages = mutableListOf<JSONObject>()
     @Volatile
     private var activeModelClient: ModelClient? = null
 
     fun requestStop() {
         stopRequested.set(true)
+        paused.set(false)
+        waitingTakeOver.set(false)
+        onTakeOverStateChange(null)
         activeModelClient?.cancel()
+        synchronized(waitLock) { waitLock.notifyAll() }
+    }
+
+    fun pause() {
+        if (!stopRequested.get()) {
+            paused.set(true)
+            onStatusChange("已暂停")
+        }
+    }
+
+    fun resume() {
+        paused.set(false)
+        synchronized(waitLock) { waitLock.notifyAll() }
+    }
+
+    fun completeTakeOver() {
+        waitingTakeOver.set(false)
+        onTakeOverStateChange(null)
+        synchronized(waitLock) { waitLock.notifyAll() }
+    }
+
+    private fun awaitIfPaused(): Boolean {
+        synchronized(waitLock) {
+            while (paused.get() && !stopRequested.get()) {
+                try {
+                    waitLock.wait(500L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+        return !stopRequested.get()
+    }
+
+    private fun awaitTakeOver(message: String): Boolean {
+        waitingTakeOver.set(true)
+        onStatusChange("等待人工接管")
+        onTakeOverStateChange(message)
+        synchronized(waitLock) {
+            while (waitingTakeOver.get() && !stopRequested.get()) {
+                try {
+                    waitLock.wait(500L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+        onTakeOverStateChange(null)
+        return !stopRequested.get()
     }
 
     fun run(task: String): String {
@@ -36,17 +95,27 @@ class PhoneAgent(
         val device = AdbDevice(context, selectedDeviceId)
         val modelClient = ModelClient(modelConfig)
         activeModelClient = modelClient
-        val actionHandler = ActionHandler(device, onLog)
+        val actionHandler = ActionHandler(
+            device = device,
+            onLog = onLog,
+            onTakeOver = { msg -> awaitTakeOver(msg) }
+        )
 
         for (step in 1..maxSteps) {
-            if (stopRequested.get()) {
+            if (!awaitIfPaused() || stopRequested.get()) {
                 return "任务已被用户停止"
             }
 
+            onStatusChange("第 $step 步 · 截屏中")
             onLog("\n" + "=".repeat(40) + "\n")
             onLog("📍 第 $step 步\n")
 
-            val screenshot = device.getScreenshot()
+            onBeforeScreenshot()
+            val screenshot = try {
+                device.getScreenshot()
+            } finally {
+                onAfterScreenshot()
+            }
             val currentApp = device.getCurrentApp()
             val screenInfo = MessageBuilder.buildScreenInfo(currentApp)
 
@@ -69,6 +138,7 @@ class PhoneAgent(
                 )
             }
 
+            onStatusChange("第 $step 步 · 思考中")
             onLog("💭 思考中...\n")
             val response = try {
                 modelClient.request(messages, onLog)
@@ -84,6 +154,7 @@ class PhoneAgent(
             }
 
             val parsedAction = ActionParser.parse(response.action)
+            onStatusChange("第 $step 步 · ${parsedAction.action ?: parsedAction.metadata}")
             onLog("🎯 执行动作: ${parsedAction.metadata} ${parsedAction.action.orEmpty()} ${parsedAction.params}\n")
 
             // 移除历史消息中的图片以节省 token 和内存

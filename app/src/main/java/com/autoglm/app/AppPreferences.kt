@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
 import android.os.PowerManager
+import android.provider.Settings
+import android.util.Base64
 import androidx.core.content.ContextCompat
 import com.autoglm.app.agent.AdbDevice
 import org.json.JSONArray
@@ -22,6 +24,7 @@ data class TaskHistoryItem(
 data class EnvStatus(
     val storageGranted: Boolean = false,
     val notificationGranted: Boolean = true,
+    val overlayGranted: Boolean = false,
     val batteryUnrestricted: Boolean = false,
     val onlineDevices: List<String> = emptyList(),
     val adbKeyboardEnabled: Boolean = false
@@ -138,6 +141,42 @@ object AppPreferences {
     fun clearHistory(context: Context) {
         prefs(context).edit().remove(KEY_HISTORY).apply()
     }
+
+    fun exportConfigToken(context: Context): String {
+        val json = JSONObject()
+            .put("baseUrl", getBaseUrl(context))
+            .put("modelName", getModelName(context))
+            .put("apiKey", getApiKey(context))
+            .put("maxSteps", getMaxSteps(context))
+            .put("temperature", getTemperature(context).toDouble())
+            .toString()
+        val encoded = Base64.encodeToString(json.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        return "AUTOGLM:$encoded"
+    }
+
+    fun importConfigToken(context: Context, token: String): Boolean {
+        val trimmed = token.trim()
+        if (!trimmed.startsWith("AUTOGLM:")) return false
+        return try {
+            val raw = String(
+                Base64.decode(trimmed.removePrefix("AUTOGLM:"), Base64.DEFAULT),
+                Charsets.UTF_8
+            )
+            val json = JSONObject(raw)
+            val baseUrl = json.optString("baseUrl", "")
+            val modelName = json.optString("modelName", "")
+            val apiKey = json.optString("apiKey", "")
+            if (baseUrl.isBlank() || modelName.isBlank()) return false
+            setBaseUrl(context, baseUrl)
+            setModelName(context, modelName)
+            setApiKey(context, apiKey)
+            if (json.has("maxSteps")) setMaxSteps(context, json.optInt("maxSteps", 50))
+            if (json.has("temperature")) setTemperature(context, json.optDouble("temperature", 0.0).toFloat())
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 }
 
 object EnvChecker {
@@ -177,9 +216,12 @@ object EnvChecker {
             false
         }
 
+        val overlayGranted = Settings.canDrawOverlays(context)
+
         return EnvStatus(
             storageGranted = storageGranted,
             notificationGranted = notificationGranted,
+            overlayGranted = overlayGranted,
             batteryUnrestricted = batteryUnrestricted,
             onlineDevices = devices,
             adbKeyboardEnabled = adbKeyboardEnabled

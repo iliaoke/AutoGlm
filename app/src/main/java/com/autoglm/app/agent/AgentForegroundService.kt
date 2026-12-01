@@ -28,11 +28,37 @@ object AgentServiceState {
     private val _isRunning = MutableStateFlow(false)
     val isRunning = _isRunning.asStateFlow()
 
+    private val _isPaused = MutableStateFlow(false)
+    val isPaused = _isPaused.asStateFlow()
+
+    private val _statusText = MutableStateFlow("空闲")
+    val statusText = _statusText.asStateFlow()
+
+    private val _takeOverMessage = MutableStateFlow<String?>(null)
+    val takeOverMessage = _takeOverMessage.asStateFlow()
+
     private val _logs = MutableSharedFlow<String>(extraBufferCapacity = 128)
     val logs = _logs.asSharedFlow()
 
     fun setRunning(running: Boolean) {
         _isRunning.value = running
+        if (!running) {
+            _isPaused.value = false
+            _takeOverMessage.value = null
+            _statusText.value = "空闲"
+        }
+    }
+
+    fun setPaused(paused: Boolean) {
+        _isPaused.value = paused
+    }
+
+    fun setStatusText(text: String) {
+        _statusText.value = text
+    }
+
+    fun setTakeOverMessage(message: String?) {
+        _takeOverMessage.value = message
     }
 
     fun emitLog(msg: String) {
@@ -48,6 +74,9 @@ class AgentForegroundService : Service() {
 
         const val ACTION_START = "com.autoglm.app.action.START_AGENT"
         const val ACTION_STOP = "com.autoglm.app.action.STOP_AGENT"
+        const val ACTION_PAUSE = "com.autoglm.app.action.PAUSE_AGENT"
+        const val ACTION_RESUME = "com.autoglm.app.action.RESUME_AGENT"
+        const val ACTION_COMPLETE_TAKEOVER = "com.autoglm.app.action.COMPLETE_TAKEOVER"
 
         private const val EXTRA_BASE_URL = "extra_base_url"
         private const val EXTRA_MODEL = "extra_model"
@@ -76,17 +105,64 @@ class AgentForegroundService : Service() {
 
         fun stopIntent(context: Context): Intent =
             Intent(context, AgentForegroundService::class.java).setAction(ACTION_STOP)
+
+        fun pauseIntent(context: Context): Intent =
+            Intent(context, AgentForegroundService::class.java).setAction(ACTION_PAUSE)
+
+        fun resumeIntent(context: Context): Intent =
+            Intent(context, AgentForegroundService::class.java).setAction(ACTION_RESUME)
+
+        fun completeTakeOverIntent(context: Context): Intent =
+            Intent(context, AgentForegroundService::class.java).setAction(ACTION_COMPLETE_TAKEOVER)
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var notificationManager: NotificationManager
+    private var overlayManager: FloatingOverlayManager? = null
     private var currentAgent: PhoneAgent? = null
     private var runJob: Job? = null
+    private var currentTaskText: String = ""
 
     override fun onCreate() {
         super.onCreate()
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         createNotificationChannel()
+        overlayManager = FloatingOverlayManager(
+            context = applicationContext,
+            onTogglePause = {
+                if (AgentServiceState.isPaused.value) {
+                    handleResume()
+                } else {
+                    handlePause()
+                }
+            },
+            onCompleteTakeOver = { handleCompleteTakeOver() },
+            onStop = {
+                AgentServiceState.emitLog("正在请求停止任务...\n")
+                currentAgent?.requestStop()
+            }
+        )
+    }
+
+    private fun handlePause() {
+        currentAgent?.pause()
+        AgentServiceState.setPaused(true)
+        overlayManager?.setPaused(true)
+        AgentServiceState.emitLog("⏸️ 任务已暂停\n")
+    }
+
+    private fun handleResume() {
+        currentAgent?.resume()
+        AgentServiceState.setPaused(false)
+        overlayManager?.setPaused(false)
+        AgentServiceState.emitLog("▶️ 任务已恢复\n")
+    }
+
+    private fun handleCompleteTakeOver() {
+        currentAgent?.completeTakeOver()
+        AgentServiceState.setTakeOverMessage(null)
+        overlayManager?.setTakeOverMode(null)
+        notificationManager.notify(NOTIFICATION_ID, buildRunningNotification(currentTaskText))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -104,6 +180,9 @@ class AgentForegroundService : Service() {
                 AgentServiceState.emitLog("正在请求停止任务...\n")
                 currentAgent?.requestStop()
             }
+            ACTION_PAUSE -> handlePause()
+            ACTION_RESUME -> handleResume()
+            ACTION_COMPLETE_TAKEOVER -> handleCompleteTakeOver()
         }
         return START_NOT_STICKY
     }
@@ -133,9 +212,12 @@ class AgentForegroundService : Service() {
             return
         }
 
+        currentTaskText = task
         AgentServiceState.setRunning(true)
+        AgentServiceState.setStatusText("启动中...")
         AgentServiceState.emitLog("开始执行 AI 任务...\n")
         startForegroundCompat(buildRunningNotification(task))
+        overlayManager?.show("启动中...")
 
         val agent = PhoneAgent(
             context = applicationContext,
@@ -146,7 +228,25 @@ class AgentForegroundService : Service() {
                 temperature = temperature
             ),
             maxSteps = maxSteps,
-            onLog = { msg -> AgentServiceState.emitLog(msg) }
+            onLog = { msg -> AgentServiceState.emitLog(msg) },
+            onStatusChange = { status ->
+                AgentServiceState.setStatusText(status)
+                overlayManager?.updateStatus(status)
+            },
+            onBeforeScreenshot = {
+                overlayManager?.setVisibleForScreenshot(false)
+                Thread.sleep(80L)
+            },
+            onAfterScreenshot = {
+                overlayManager?.setVisibleForScreenshot(true)
+            },
+            onTakeOverStateChange = { msg ->
+                AgentServiceState.setTakeOverMessage(msg)
+                overlayManager?.setTakeOverMode(msg)
+                if (msg != null) {
+                    notificationManager.notify(NOTIFICATION_ID, buildTakeOverNotification(msg))
+                }
+            }
         )
         currentAgent = agent
 
@@ -182,6 +282,7 @@ class AgentForegroundService : Service() {
                 )
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
+                overlayManager?.dismiss()
                 currentAgent = null
                 AgentServiceState.setRunning(false)
                 stopForeground(STOP_FOREGROUND_DETACH)
@@ -217,6 +318,29 @@ class AgentForegroundService : Service() {
             .build()
     }
 
+    private fun buildTakeOverNotification(message: String): Notification {
+        val continuePending = PendingIntent.getService(
+            this,
+            11,
+            completeTakeOverIntent(this),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopPending = PendingIntent.getService(
+            this,
+            10,
+            stopIntent(this),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("AutoGLM 需要人工接管")
+            .setContentText(message)
+            .setOngoing(true)
+            .addAction(0, "我已完成，继续", continuePending)
+            .addAction(0, "停止任务", stopPending)
+            .build()
+    }
+
     private fun buildResultNotification(title: String, text: String): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -228,6 +352,7 @@ class AgentForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        overlayManager?.dismiss()
         currentAgent?.requestStop()
         serviceScope.cancel()
         AgentServiceState.setRunning(false)

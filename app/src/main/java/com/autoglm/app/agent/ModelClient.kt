@@ -129,6 +129,56 @@ class ModelClient(private val config: ModelConfig) {
         messages: List<JSONObject>,
         onLog: (String) -> Unit
     ): ModelResponse {
+        val maxRetries = 2
+        var lastError: Exception? = null
+        for (attempt in 0..maxRetries) {
+            try {
+                return executeSingleRequest(messages, onLog)
+            } catch (e: Exception) {
+                lastError = e
+                val isCancelled = e.message?.contains("Canceled", ignoreCase = true) == true
+                val isClientError = e is HttpStatusException && e.code in 400..499 && e.code != 429
+                if (isCancelled || isClientError || attempt == maxRetries) {
+                    throw IOException(toFriendlyErrorMessage(e), e)
+                }
+                val delayMs = (attempt + 1) * 1500L
+                onLog("⚠️ 网络波动 (${toFriendlyErrorMessage(e)})，${delayMs / 1000.0} 秒后自动重试 (${attempt + 1}/$maxRetries)...\n")
+                Thread.sleep(delayMs)
+            }
+        }
+        throw IOException(toFriendlyErrorMessage(lastError ?: IOException("未知网络错误")))
+    }
+
+    private class HttpStatusException(val code: Int, message: String) : IOException(message)
+
+    private fun toFriendlyErrorMessage(e: Exception): String {
+        if (e is HttpStatusException) {
+            return when (e.code) {
+                401 -> "API Key 无效或已过期 (HTTP 401)，请在「设置」页检查 API Key"
+                402 -> "API 账户余额不足 (HTTP 402)，请检查服务商账单"
+                403 -> "无权访问该模型 (HTTP 403)，请检查模型名称与权限"
+                404 -> "API 地址或模型不存在 (HTTP 404)，请检查 Base URL 与模型名"
+                429 -> "请求过于频繁或触发限流 (HTTP 429)，请稍后再试"
+                in 500..599 -> "模型服务端暂时异常 (HTTP ${e.code})"
+                else -> "接口返回错误 (HTTP ${e.code})"
+            }
+        }
+        val msg = e.message.orEmpty()
+        return when {
+            msg.contains("Unable to resolve host", ignoreCase = true) ->
+                "无法解析服务器域名，请检查手机网络连接或 Base URL"
+            msg.contains("timeout", ignoreCase = true) ->
+                "模型响应超时，请检查网络状况"
+            msg.contains("Failed to connect", ignoreCase = true) ->
+                "无法连接到模型服务器，请确认地址和端口是否正确"
+            else -> msg.ifBlank { "网络请求失败" }
+        }
+    }
+
+    private fun executeSingleRequest(
+        messages: List<JSONObject>,
+        onLog: (String) -> Unit
+    ): ModelResponse {
         val startMs = System.currentTimeMillis()
         var timeToFirstToken: Double? = null
         var timeToThinkingEnd: Double? = null
@@ -165,7 +215,7 @@ class ModelClient(private val config: ModelConfig) {
             call.execute().use { response ->
                 if (!response.isSuccessful) {
                     val errBody = response.body.string()
-                    throw IOException("HTTP ${response.code}: $errBody")
+                    throw HttpStatusException(response.code, "HTTP ${response.code}: $errBody")
                 }
 
                 val reader = response.body.charStream().buffered()

@@ -60,7 +60,8 @@ object ActionParser {
 
 class ActionHandler(
     private val device: AdbDevice,
-    private val onLog: (String) -> Unit
+    private val onLog: (String) -> Unit,
+    private val onTakeOver: ((String) -> Boolean)? = null
 ) {
     fun execute(action: ParsedAction, screenWidth: Int, screenHeight: Int): ActionResult {
         if (action.metadata == "finish") {
@@ -92,10 +93,21 @@ class ActionHandler(
                 }
                 "Wait" -> handleWait(action.params)
                 "Take_over" -> {
-                    val msg = action.params["message"] as? String ?: "需要人工接管"
-                    onLog("⚠️ 需要人工接管: $msg（暂停 10 秒等待操作）\n")
-                    Thread.sleep(10_000L)
-                    ActionResult(true, false)
+                    val msg = action.params["message"] as? String ?: "需要人工接管（如登录/验证码/支付）"
+                    if (onTakeOver != null) {
+                        onLog("⚠️ 需要人工接管：$msg（请在悬浮窗或通知栏点击「继续执行」）\n")
+                        val shouldContinue = onTakeOver.invoke(msg)
+                        if (shouldContinue) {
+                            onLog("▶️ 人工接管已完成，继续执行任务...\n")
+                            ActionResult(true, false)
+                        } else {
+                            ActionResult(false, true, "任务已被用户停止")
+                        }
+                    } else {
+                        onLog("⚠️ 需要人工接管: $msg（暂停 10 秒等待操作）\n")
+                        Thread.sleep(10_000L)
+                        ActionResult(true, false)
+                    }
                 }
                 "Note", "Call_API", "Interact" -> ActionResult(true, false)
                 else -> ActionResult(false, false, "Unknown action: ${action.action}")
@@ -160,14 +172,20 @@ class ActionHandler(
 
     private fun handleType(params: Map<String, Any>): ActionResult {
         val text = params["text"] as? String ?: ""
-        val originalIme = device.detectAndSetAdbKeyboard()
-        Thread.sleep(1000L)
-        device.clearText()
-        Thread.sleep(500L)
-        device.typeText(text)
-        Thread.sleep(1000L)
-        device.restoreKeyboard(originalIme)
-        Thread.sleep(500L)
+        if (device.isAdbKeyboardEnabled()) {
+            val originalIme = device.detectAndSetAdbKeyboard()
+            Thread.sleep(800L)
+            device.clearText()
+            Thread.sleep(400L)
+            device.typeText(text)
+            Thread.sleep(800L)
+            device.restoreKeyboard(originalIme)
+            Thread.sleep(400L)
+        } else {
+            onLog("ℹ️ 未检测到 ADB Keyboard，自动使用剪贴板粘贴输入文字\n")
+            device.pasteTextViaClipboard(text)
+            Thread.sleep(600L)
+        }
         return ActionResult(true, false)
     }
 
