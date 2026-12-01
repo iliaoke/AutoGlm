@@ -228,17 +228,13 @@ class AgentForegroundService : Service() {
                 temperature = temperature
             ),
             maxSteps = maxSteps,
-            onLog = { msg -> AgentServiceState.emitLog(msg) },
+            onLog = { msg ->
+                AgentServiceState.emitLog(msg)
+                overlayManager?.appendProcessLog(msg)
+            },
             onStatusChange = { status ->
                 AgentServiceState.setStatusText(status)
                 overlayManager?.updateStatus(status)
-            },
-            onBeforeScreenshot = {
-                overlayManager?.setVisibleForScreenshot(false)
-                Thread.sleep(80L)
-            },
-            onAfterScreenshot = {
-                overlayManager?.setVisibleForScreenshot(true)
             },
             onTakeOverStateChange = { msg ->
                 AgentServiceState.setTakeOverMessage(msg)
