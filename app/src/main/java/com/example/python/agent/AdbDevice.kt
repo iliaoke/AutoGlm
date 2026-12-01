@@ -1,0 +1,203 @@
+package com.example.autoglm.agent
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.util.Base64
+import com.example.autoglm.Adb
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
+
+data class Screenshot(
+    val base64Data: String,
+    val width: Int,
+    val height: Int,
+    val isSensitive: Boolean = false
+)
+
+class AdbDevice(
+    private val context: Context,
+    private val deviceId: String? = null
+) {
+    private fun prefix(): List<String> =
+        if (!deviceId.isNullOrBlank()) listOf("-s", deviceId) else emptyList()
+
+    fun listOnlineDevices(): List<String> {
+        val output = Adb.exec(context, listOf("devices"), timeoutSeconds = 10L)
+        return output.lines()
+            .drop(1)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.contains("\tdevice") }
+            .map { it.substringBefore("\t").trim() }
+    }
+
+    fun getCurrentApp(): String {
+        val output = Adb.exec(
+            context,
+            prefix() + listOf("shell", "dumpsys", "window"),
+            timeoutSeconds = 10L
+        )
+        for (line in output.lines()) {
+            if ("mCurrentFocus" in line || "mFocusedApp" in line) {
+                for ((appName, pkg) in AppPackages.MAP) {
+                    if (pkg in line) return appName
+                }
+            }
+        }
+        return "System Home"
+    }
+
+    fun getScreenshot(): Screenshot {
+        val tempFile = File(context.cacheDir, "screenshot_${UUID.randomUUID()}.png")
+        return try {
+            val capOut = Adb.exec(
+                context,
+                prefix() + listOf("shell", "screencap", "-p", "/sdcard/tmp.png"),
+                timeoutSeconds = 10L
+            )
+            if ("Status: -1" in capOut || "Failed" in capOut) {
+                return createFallbackScreenshot(isSensitive = true)
+            }
+
+            Adb.exec(
+                context,
+                prefix() + listOf("pull", "/sdcard/tmp.png", tempFile.absolutePath),
+                timeoutSeconds = 10L
+            )
+            if (!tempFile.exists() || tempFile.length() == 0L) {
+                return createFallbackScreenshot(isSensitive = false)
+            }
+
+            val bytes = tempFile.readBytes()
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            val width = if (opts.outWidth > 0) opts.outWidth else 1080
+            val height = if (opts.outHeight > 0) opts.outHeight else 2400
+            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+            Screenshot(base64Data = b64, width = width, height = height, isSensitive = false)
+        } catch (_: Exception) {
+            createFallbackScreenshot(isSensitive = false)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    private fun createFallbackScreenshot(isSensitive: Boolean): Screenshot {
+        val width = 1080
+        val height = 2400
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
+        bitmap.eraseColor(Color.BLACK)
+        val baos = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
+        bitmap.recycle()
+        val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        return Screenshot(base64Data = b64, width = width, height = height, isSensitive = isSensitive)
+    }
+
+    fun tap(x: Int, y: Int, delayMs: Long = 1000L) {
+        Adb.exec(context, prefix() + listOf("shell", "input", "tap", x.toString(), y.toString()))
+        Thread.sleep(delayMs)
+    }
+
+    fun doubleTap(x: Int, y: Int, delayMs: Long = 1000L) {
+        Adb.exec(context, prefix() + listOf("shell", "input", "tap", x.toString(), y.toString()))
+        Thread.sleep(100L)
+        Adb.exec(context, prefix() + listOf("shell", "input", "tap", x.toString(), y.toString()))
+        Thread.sleep(delayMs)
+    }
+
+    fun longPress(x: Int, y: Int, durationMs: Int = 3000, delayMs: Long = 1000L) {
+        Adb.exec(
+            context,
+            prefix() + listOf(
+                "shell", "input", "swipe",
+                x.toString(), y.toString(), x.toString(), y.toString(), durationMs.toString()
+            )
+        )
+        Thread.sleep(delayMs)
+    }
+
+    fun swipe(startX: Int, startY: Int, endX: Int, endY: Int, durationMs: Int? = null, delayMs: Long = 1000L) {
+        val actualDuration = durationMs ?: run {
+            val dx = (startX - endX).toLong()
+            val dy = (startY - endY).toLong()
+            ((dx * dx + dy * dy) / 1000L).toInt().coerceIn(1000, 2000)
+        }
+        Adb.exec(
+            context,
+            prefix() + listOf(
+                "shell", "input", "swipe",
+                startX.toString(), startY.toString(),
+                endX.toString(), endY.toString(),
+                actualDuration.toString()
+            )
+        )
+        Thread.sleep(delayMs)
+    }
+
+    fun back(delayMs: Long = 1000L) {
+        Adb.exec(context, prefix() + listOf("shell", "input", "keyevent", "4"))
+        Thread.sleep(delayMs)
+    }
+
+    fun home(delayMs: Long = 1000L) {
+        Adb.exec(context, prefix() + listOf("shell", "input", "keyevent", "KEYCODE_HOME"))
+        Thread.sleep(delayMs)
+    }
+
+    fun launchApp(appName: String, delayMs: Long = 1000L): Boolean {
+        val pkg = AppPackages.getPackageName(appName) ?: return false
+        Adb.exec(
+            context,
+            prefix() + listOf(
+                "shell", "monkey", "-p", pkg,
+                "-c", "android.intent.category.LAUNCHER", "1"
+            )
+        )
+        Thread.sleep(delayMs)
+        return true
+    }
+
+    fun detectAndSetAdbKeyboard(): String {
+        val currentIme = Adb.exec(
+            context,
+            prefix() + listOf("shell", "settings", "get", "secure", "default_input_method")
+        ).trim()
+        if ("com.android.adbkeyboard/.AdbIME" !in currentIme) {
+            Adb.exec(
+                context,
+                prefix() + listOf("shell", "ime", "set", "com.android.adbkeyboard/.AdbIME")
+            )
+        }
+        typeText("")
+        return currentIme
+    }
+
+    fun clearText() {
+        Adb.exec(
+            context,
+            prefix() + listOf("shell", "am", "broadcast", "-a", "ADB_CLEAR_TEXT")
+        )
+    }
+
+    fun typeText(text: String) {
+        val encoded = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        Adb.exec(
+            context,
+            prefix() + listOf(
+                "shell", "am", "broadcast",
+                "-a", "ADB_INPUT_B64",
+                "--es", "msg", encoded
+            )
+        )
+    }
+
+    fun restoreKeyboard(ime: String) {
+        if (ime.isNotBlank()) {
+            Adb.exec(context, prefix() + listOf("shell", "ime", "set", ime))
+        }
+    }
+}

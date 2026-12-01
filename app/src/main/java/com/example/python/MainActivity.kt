@@ -19,13 +19,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.chaquo.python.Python
-import com.chaquo.python.android.AndroidPlatform
+import com.example.autoglm.agent.ModelConfig
+import com.example.autoglm.agent.PhoneAgent
 import com.example.autoglm.ui.theme.PythonTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 private const val MAX_LOG_CHARS = 20_000
 
@@ -34,15 +33,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (!Python.isStarted()) {
-            Python.start(AndroidPlatform(this))
-        }
-
         enableEdgeToEdge()
         setContent {
             PythonTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    PythonRunnerScreen(
+                    AgentRunnerScreen(
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
@@ -52,7 +47,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PythonRunnerScreen(modifier: Modifier = Modifier) {
+fun AgentRunnerScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sharedPrefs = remember { context.getSharedPreferences("python_agent_prefs", Context.MODE_PRIVATE) }
@@ -60,6 +55,7 @@ fun PythonRunnerScreen(modifier: Modifier = Modifier) {
     var logText by remember { mutableStateOf("") }
     var isRunning by remember { mutableStateOf(false) }
     var isBusy by remember { mutableStateOf(false) }
+    var currentAgent by remember { mutableStateOf<PhoneAgent?>(null) }
     val scrollState = rememberScrollState()
 
     var showBatteryDialog by remember { mutableStateOf(false) }
@@ -234,16 +230,33 @@ fun PythonRunnerScreen(modifier: Modifier = Modifier) {
                     }
                     isRunning = true
                     appendLog("开始执行 AI 任务...\n")
-                    scope.launch(Dispatchers.IO) {
-                        runPython(
-                            context = context,
+                    val agent = PhoneAgent(
+                        context = context,
+                        modelConfig = ModelConfig(
                             baseUrl = baseUrl,
-                            model = modelName,
                             apiKey = apiKey,
-                            task = taskInput,
-                            onLog = appendLog
-                        )
-                        withContext(Dispatchers.Main) { isRunning = false }
+                            modelName = modelName
+                        ),
+                        onLog = appendLog
+                    )
+                    currentAgent = agent
+                    scope.launch(Dispatchers.IO) {
+                        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                        val wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AutoGLM:Run").apply {
+                            acquire(15 * 60 * 1000L)
+                        }
+                        try {
+                            val result = agent.run(taskInput)
+                            appendLog("任务结束：\n$result\n")
+                        } catch (e: Exception) {
+                            appendLog("运行错误：\n${e.message}\n")
+                        } finally {
+                            if (wakeLock.isHeld) wakeLock.release()
+                            withContext(Dispatchers.Main) {
+                                currentAgent = null
+                                isRunning = false
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.weight(1f),
@@ -257,13 +270,7 @@ fun PythonRunnerScreen(modifier: Modifier = Modifier) {
                 OutlinedButton(
                     onClick = {
                         appendLog("正在请求停止任务...\n")
-                        scope.launch(Dispatchers.IO) {
-                            try {
-                                Python.getInstance().getModule("main").callAttr("request_stop")
-                            } catch (e: Exception) {
-                                appendLog("停止请求失败: ${e.message}\n")
-                            }
-                        }
+                        currentAgent?.requestStop()
                     }
                 ) {
                     Text("停止")
@@ -291,43 +298,5 @@ fun PythonRunnerScreen(modifier: Modifier = Modifier) {
                 Text(text = logText, style = MaterialTheme.typography.bodySmall)
             }
         }
-    }
-}
-
-private fun runPython(
-    context: Context,
-    baseUrl: String,
-    model: String,
-    apiKey: String,
-    task: String,
-    onLog: (String) -> Unit
-) {
-    val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    val wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Python:Run").apply {
-        acquire(15 * 60 * 1000L)
-    }
-    try {
-        val adbPath = File(context.applicationInfo.nativeLibraryDir, "libadb.so").absolutePath
-        val py = Python.getInstance()
-        val module = py.getModule("main")
-        module.callAttr("set_log_callback", onLog)
-
-        val result = module.callAttr(
-            "main",
-            "--adb-path", adbPath,
-            "--base-url", baseUrl,
-            "--model", model,
-            "--apikey", apiKey,
-            "--device-type", "adb",
-            task
-        )
-        onLog("任务结束：\n$result\n")
-    } catch (e: Exception) {
-        onLog("运行错误：\n${e.message}\n")
-    } finally {
-        try {
-            Python.getInstance().getModule("main").callAttr("set_log_callback", null)
-        } catch (_: Exception) {}
-        if (wakeLock.isHeld) wakeLock.release()
     }
 }

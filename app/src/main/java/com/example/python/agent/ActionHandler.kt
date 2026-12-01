@@ -1,0 +1,180 @@
+package com.example.autoglm.agent
+
+data class ActionResult(
+    val success: Boolean,
+    val shouldFinish: Boolean,
+    val message: String? = null
+)
+
+data class ParsedAction(
+    val metadata: String, // "do" or "finish"
+    val action: String? = null,
+    val params: Map<String, Any> = emptyMap()
+)
+
+object ActionParser {
+    private val strParamRegex = Regex("""(\w+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""")
+    private val listParamRegex = Regex("""(\w+)\s*=\s*\[\s*(\d+)\s*,\s*(\d+)\s*]""")
+
+    fun parse(raw: String): ParsedAction {
+        val trimmed = raw.trim()
+
+        if (trimmed.startsWith("finish(")) {
+            val msgMatch = Regex("""message\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""").find(trimmed)
+            val msg = (msgMatch?.groupValues?.get(1)?.ifEmpty { msgMatch.groupValues[2] } ?: trimmed)
+                .replace("\\n", "\n")
+                .replace("\\\"", "\"")
+                .replace("\\'", "'")
+            return ParsedAction(
+                metadata = "finish",
+                params = mapOf("message" to msg)
+            )
+        }
+
+        if (trimmed.startsWith("do(")) {
+            val params = mutableMapOf<String, Any>()
+            for (m in strParamRegex.findAll(trimmed)) {
+                val key = m.groupValues[1]
+                val value = (m.groupValues[2].ifEmpty { m.groupValues[3] })
+                    .replace("\\n", "\n")
+                    .replace("\\\"", "\"")
+                    .replace("\\'", "'")
+                params[key] = value
+            }
+            for (m in listParamRegex.findAll(trimmed)) {
+                val key = m.groupValues[1]
+                val x = m.groupValues[2].toIntOrNull() ?: 0
+                val y = m.groupValues[3].toIntOrNull() ?: 0
+                params[key] = listOf(x, y)
+            }
+            return ParsedAction(
+                metadata = "do",
+                action = params["action"] as? String,
+                params = params
+            )
+        }
+
+        return ParsedAction(metadata = "finish", params = mapOf("message" to trimmed))
+    }
+}
+
+class ActionHandler(
+    private val device: AdbDevice,
+    private val onLog: (String) -> Unit
+) {
+    fun execute(action: ParsedAction, screenWidth: Int, screenHeight: Int): ActionResult {
+        if (action.metadata == "finish") {
+            return ActionResult(
+                success = true,
+                shouldFinish = true,
+                message = action.params["message"] as? String
+            )
+        }
+        if (action.metadata != "do") {
+            return ActionResult(false, true, "Unknown action type: ${action.metadata}")
+        }
+
+        return try {
+            when (action.action) {
+                "Launch" -> handleLaunch(action.params)
+                "Tap" -> handleTap(action.params, screenWidth, screenHeight)
+                "Double Tap" -> handleDoubleTap(action.params, screenWidth, screenHeight)
+                "Long Press" -> handleLongPress(action.params, screenWidth, screenHeight)
+                "Swipe" -> handleSwipe(action.params, screenWidth, screenHeight)
+                "Type", "Type_Name" -> handleType(action.params)
+                "Back" -> {
+                    device.back()
+                    ActionResult(true, false)
+                }
+                "Home" -> {
+                    device.home()
+                    ActionResult(true, false)
+                }
+                "Wait" -> handleWait(action.params)
+                "Take_over" -> {
+                    val msg = action.params["message"] as? String ?: "需要人工接管"
+                    onLog("⚠️ 需要人工接管: $msg（暂停 10 秒等待操作）\n")
+                    Thread.sleep(10_000L)
+                    ActionResult(true, false)
+                }
+                "Note", "Call_API", "Interact" -> ActionResult(true, false)
+                else -> ActionResult(false, false, "Unknown action: ${action.action}")
+            }
+        } catch (e: Exception) {
+            ActionResult(false, false, "Action failed: ${e.message}")
+        }
+    }
+
+    private fun toAbsolute(coords: List<Int>, width: Int, height: Int): Pair<Int, Int> {
+        val x = (coords[0] / 1000.0 * width).toInt()
+        val y = (coords[1] / 1000.0 * height).toInt()
+        return x to y
+    }
+
+    private fun handleLaunch(params: Map<String, Any>): ActionResult {
+        val appName = params["app"] as? String
+            ?: return ActionResult(false, false, "No app name specified")
+        val ok = device.launchApp(appName)
+        return if (ok) ActionResult(true, false) else ActionResult(false, false, "App not found: $appName")
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun handleTap(params: Map<String, Any>, width: Int, height: Int): ActionResult {
+        val element = params["element"] as? List<Int>
+            ?: return ActionResult(false, false, "No element coordinates")
+        val (x, y) = toAbsolute(element, width, height)
+        device.tap(x, y)
+        return ActionResult(true, false)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun handleDoubleTap(params: Map<String, Any>, width: Int, height: Int): ActionResult {
+        val element = params["element"] as? List<Int>
+            ?: return ActionResult(false, false, "No element coordinates")
+        val (x, y) = toAbsolute(element, width, height)
+        device.doubleTap(x, y)
+        return ActionResult(true, false)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun handleLongPress(params: Map<String, Any>, width: Int, height: Int): ActionResult {
+        val element = params["element"] as? List<Int>
+            ?: return ActionResult(false, false, "No element coordinates")
+        val (x, y) = toAbsolute(element, width, height)
+        device.longPress(x, y)
+        return ActionResult(true, false)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun handleSwipe(params: Map<String, Any>, width: Int, height: Int): ActionResult {
+        val start = params["start"] as? List<Int>
+        val end = params["end"] as? List<Int>
+        if (start == null || end == null) {
+            return ActionResult(false, false, "Missing swipe coordinates")
+        }
+        val (sx, sy) = toAbsolute(start, width, height)
+        val (ex, ey) = toAbsolute(end, width, height)
+        device.swipe(sx, sy, ex, ey)
+        return ActionResult(true, false)
+    }
+
+    private fun handleType(params: Map<String, Any>): ActionResult {
+        val text = params["text"] as? String ?: ""
+        val originalIme = device.detectAndSetAdbKeyboard()
+        Thread.sleep(1000L)
+        device.clearText()
+        Thread.sleep(500L)
+        device.typeText(text)
+        Thread.sleep(1000L)
+        device.restoreKeyboard(originalIme)
+        Thread.sleep(500L)
+        return ActionResult(true, false)
+    }
+
+    private fun handleWait(params: Map<String, Any>): ActionResult {
+        val durationStr = (params["duration"] as? String ?: "1").replace("seconds", "").trim()
+        val seconds = durationStr.toDoubleOrNull() ?: 1.0
+        Thread.sleep((seconds * 1000).toLong().coerceAtLeast(500L))
+        return ActionResult(true, false)
+    }
+}
