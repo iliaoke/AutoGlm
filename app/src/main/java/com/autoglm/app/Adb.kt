@@ -1,4 +1,4 @@
-package com.example.autoglm
+package com.autoglm.app
 
 import android.content.Context
 import java.io.File

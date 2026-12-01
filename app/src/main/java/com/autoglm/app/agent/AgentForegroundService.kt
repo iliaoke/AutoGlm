@@ -1,4 +1,4 @@
-package com.example.autoglm.agent
+package com.autoglm.app.agent
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,7 +12,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
-import com.example.autoglm.R
+import com.autoglm.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,8 +46,8 @@ class AgentForegroundService : Service() {
         private const val CHANNEL_ID = "agent_execution_channel"
         private const val NOTIFICATION_ID = 1002
 
-        const val ACTION_START = "com.example.autoglm.action.START_AGENT"
-        const val ACTION_STOP = "com.example.autoglm.action.STOP_AGENT"
+        const val ACTION_START = "com.autoglm.app.action.START_AGENT"
+        const val ACTION_STOP = "com.autoglm.app.action.STOP_AGENT"
 
         private const val EXTRA_BASE_URL = "extra_base_url"
         private const val EXTRA_MODEL = "extra_model"

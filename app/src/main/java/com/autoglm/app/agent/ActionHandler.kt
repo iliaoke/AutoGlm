@@ -1,4 +1,4 @@
-package com.example.autoglm.agent
+package com.autoglm.app.agent
 
 data class ActionResult(
     val success: Boolean,

@@ -12,7 +12,7 @@ android {
         }
     }
 
-    namespace = "com.example.autoglm"
+    namespace = "com.autoglm.app"
     compileSdk {
         version = release(37)
     }
@@ -21,7 +21,7 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
-        applicationId = "com.example.autoglm"
+        applicationId = "com.autoglm.app"
         minSdk = 29
         targetSdk = 36
         versionCode = 1

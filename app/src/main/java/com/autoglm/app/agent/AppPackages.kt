@@ -1,4 +1,4 @@
-package com.example.autoglm.agent
+package com.autoglm.app.agent
 
 object AppPackages {
     val MAP: Map<String, String> = mapOf(

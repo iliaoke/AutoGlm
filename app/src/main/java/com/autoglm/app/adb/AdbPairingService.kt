@@ -1,4 +1,4 @@
-package com.example.autoglm.adb
+package com.autoglm.app.adb
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -12,8 +12,8 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
-import com.example.autoglm.Adb
-import com.example.autoglm.R
+import com.autoglm.app.Adb
+import com.autoglm.app.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,10 +47,10 @@ class AdbPairingService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val KEY_PAIRING_CODE = "key_pairing_code"
 
-        const val ACTION_START = "com.example.autoglm.action.START_PAIRING"
-        const val ACTION_STOP = "com.example.autoglm.action.STOP_PAIRING"
-        const val ACTION_REPLY = "com.example.autoglm.action.REPLY_PAIRING_CODE"
-        const val ACTION_AUTO_CONNECT = "com.example.autoglm.action.AUTO_CONNECT"
+        const val ACTION_START = "com.autoglm.app.action.START_PAIRING"
+        const val ACTION_STOP = "com.autoglm.app.action.STOP_PAIRING"
+        const val ACTION_REPLY = "com.autoglm.app.action.REPLY_PAIRING_CODE"
+        const val ACTION_AUTO_CONNECT = "com.autoglm.app.action.AUTO_CONNECT"
 
         fun startIntent(context: Context): Intent =
             Intent(context, AdbPairingService::class.java).setAction(ACTION_START)
@@ -67,8 +67,6 @@ class AdbPairingService : Service() {
 
     private var pairingMdns: AdbMdns? = null
     private var connectMdns: AdbMdns? = null
-    @Volatile
-    private var foundHost: String? = null
     @Volatile
     private var foundPort: Int = -1
 
@@ -102,7 +100,6 @@ class AdbPairingService : Service() {
 
     private fun startPairingDiscovery() {
         stopAllMdns()
-        foundHost = null
         foundPort = -1
 
         AdbPairingState.updateStatus("正在搜索无线配对服务...")
@@ -111,7 +108,6 @@ class AdbPairingService : Service() {
 
         pairingMdns = AdbMdns(this, AdbMdns.TLS_PAIRING) { _, port ->
             if (foundPort != port) {
-                foundHost = "127.0.0.1"
                 foundPort = port
                 AdbPairingState.emitLog("发现配对服务: 127.0.0.1:$port，请在通知栏输入6位配对码\n")
                 AdbPairingState.updateStatus("已发现配对服务 (127.0.0.1:$port)，请在通知栏输入配对码")
@@ -127,9 +123,8 @@ class AdbPairingService : Service() {
             ?.trim()
             .orEmpty()
 
-        val host = foundHost
         val port = foundPort
-        if (code.isEmpty() || host == null || port <= 0) {
+        if (code.isEmpty() || port <= 0) {
             AdbPairingState.emitLog("配对码为空或配对服务已失效，请重试\n")
             return
         }
@@ -147,12 +142,16 @@ class AdbPairingService : Service() {
                 pairingMdns?.stop()
                 discoverAndConnect()
             } else {
+                foundPort = -1
+                pairingMdns?.stop()
                 AdbPairingState.emitLog("❌ 配对失败，请确认配对码后重试\n")
                 AdbPairingState.updateStatus("配对失败")
                 notificationManager.notify(
                     NOTIFICATION_ID,
-                    buildResultNotification("配对失败", "请重新点击“使用配对码配对设备”并输入正确配对码")
+                    buildResultNotification("配对失败", "请返回应用重新点击“无线配对”并输入正确配对码")
                 )
+                stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelf()
             }
         }
     }

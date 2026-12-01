@@ -1,4 +1,4 @@
-package com.example.autoglm.agent
+package com.autoglm.app.agent
 
 import android.content.Context
 import org.json.JSONObject
@@ -12,9 +12,12 @@ class PhoneAgent(
 ) {
     private val stopRequested = AtomicBoolean(false)
     private val messages = mutableListOf<JSONObject>()
+    @Volatile
+    private var activeModelClient: ModelClient? = null
 
     fun requestStop() {
         stopRequested.set(true)
+        activeModelClient?.cancel()
     }
 
     fun run(task: String): String {
@@ -32,6 +35,7 @@ class PhoneAgent(
 
         val device = AdbDevice(context, selectedDeviceId)
         val modelClient = ModelClient(modelConfig)
+        activeModelClient = modelClient
         val actionHandler = ActionHandler(device, onLog)
 
         for (step in 1..maxSteps) {
@@ -67,6 +71,9 @@ class PhoneAgent(
             val response = try {
                 modelClient.request(messages, onLog)
             } catch (e: Exception) {
+                if (stopRequested.get()) {
+                    return "任务已被用户停止"
+                }
                 return "模型请求失败: ${e.message}"
             }
 

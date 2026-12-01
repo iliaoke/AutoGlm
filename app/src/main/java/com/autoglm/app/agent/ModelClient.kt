@@ -1,5 +1,6 @@
-package com.example.autoglm.agent
+package com.autoglm.app.agent
 
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -79,6 +80,13 @@ class ModelClient(private val config: ModelConfig) {
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+    @Volatile
+    private var currentCall: Call? = null
+
+    fun cancel() {
+        currentCall?.cancel()
+    }
+
     fun request(
         messages: List<JSONObject>,
         onLog: (String) -> Unit
@@ -113,74 +121,80 @@ class ModelClient(private val config: ModelConfig) {
         var inActionPhase = false
         var firstTokenReceived = false
 
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                val errBody = response.body.string()
-                throw IOException("HTTP ${response.code}: $errBody")
-            }
+        val call = client.newCall(request)
+        currentCall = call
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) {
+                    val errBody = response.body.string()
+                    throw IOException("HTTP ${response.code}: $errBody")
+                }
 
-            val reader = response.body.charStream().buffered()
+                val reader = response.body.charStream().buffered()
 
-            reader.useLines { lines ->
-                for (line in lines) {
-                    if (!line.startsWith("data:")) continue
-                    val data = line.removePrefix("data:").trim()
-                    if (data.isEmpty() || data == "[DONE]") continue
+                reader.useLines { lines ->
+                    for (line in lines) {
+                        if (!line.startsWith("data:")) continue
+                        val data = line.removePrefix("data:").trim()
+                        if (data.isEmpty() || data == "[DONE]") continue
 
-                    val chunk = try {
-                        JSONObject(data)
-                    } catch (_: Exception) {
-                        continue
-                    }
-                    val choices = chunk.optJSONArray("choices") ?: continue
-                    if (choices.length() == 0) continue
-                    val delta = choices.optJSONObject(0)?.optJSONObject("delta") ?: continue
-                    val content = delta.optString("content", "")
-                    if (content.isEmpty()) continue
-
-                    rawContent.append(content)
-                    if (!firstTokenReceived) {
-                        timeToFirstToken = (System.currentTimeMillis() - startMs) / 1000.0
-                        firstTokenReceived = true
-                    }
-
-                    if (inActionPhase) continue
-
-                    buffer.append(content)
-                    val bufStr = buffer.toString()
-
-                    var markerFound = false
-                    for (marker in actionMarkers) {
-                        val idx = bufStr.indexOf(marker)
-                        if (idx >= 0) {
-                            onLog(bufStr.substring(0, idx) + "\n")
-                            inActionPhase = true
-                            markerFound = true
-                            if (timeToThinkingEnd == null) {
-                                timeToThinkingEnd = (System.currentTimeMillis() - startMs) / 1000.0
-                            }
-                            break
+                        val chunk = try {
+                            JSONObject(data)
+                        } catch (_: Exception) {
+                            continue
                         }
-                    }
-                    if (markerFound) continue
+                        val choices = chunk.optJSONArray("choices") ?: continue
+                        if (choices.length() == 0) continue
+                        val delta = choices.optJSONObject(0)?.optJSONObject("delta") ?: continue
+                        val content = delta.optString("content", "")
+                        if (content.isEmpty()) continue
 
-                    var isPotentialMarker = false
-                    for (marker in actionMarkers) {
-                        for (len in 1 until marker.length) {
-                            if (bufStr.endsWith(marker.substring(0, len))) {
-                                isPotentialMarker = true
+                        rawContent.append(content)
+                        if (!firstTokenReceived) {
+                            timeToFirstToken = (System.currentTimeMillis() - startMs) / 1000.0
+                            firstTokenReceived = true
+                        }
+
+                        if (inActionPhase) continue
+
+                        buffer.append(content)
+                        val bufStr = buffer.toString()
+
+                        var markerFound = false
+                        for (marker in actionMarkers) {
+                            val idx = bufStr.indexOf(marker)
+                            if (idx >= 0) {
+                                onLog(bufStr.substring(0, idx) + "\n")
+                                inActionPhase = true
+                                markerFound = true
+                                if (timeToThinkingEnd == null) {
+                                    timeToThinkingEnd = (System.currentTimeMillis() - startMs) / 1000.0
+                                }
                                 break
                             }
                         }
-                        if (isPotentialMarker) break
-                    }
+                        if (markerFound) continue
 
-                    if (!isPotentialMarker) {
-                        onLog(bufStr)
-                        buffer.clear()
+                        var isPotentialMarker = false
+                        for (marker in actionMarkers) {
+                            for (len in 1 until marker.length) {
+                                if (bufStr.endsWith(marker.substring(0, len))) {
+                                    isPotentialMarker = true
+                                    break
+                                }
+                            }
+                            if (isPotentialMarker) break
+                        }
+
+                        if (!isPotentialMarker) {
+                            onLog(bufStr)
+                            buffer.clear()
+                        }
                     }
                 }
             }
+        } finally {
+            currentCall = null
         }
 
         val totalTime = (System.currentTimeMillis() - startMs) / 1000.0

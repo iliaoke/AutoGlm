@@ -1,4 +1,4 @@
-package com.example.autoglm.adb
+package com.autoglm.app.adb
 
 import android.content.Context
 import android.net.nsd.NsdManager

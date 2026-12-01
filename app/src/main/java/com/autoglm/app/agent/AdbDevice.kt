@@ -1,11 +1,11 @@
-package com.example.autoglm.agent
+package com.autoglm.app.agent
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.util.Base64
-import com.example.autoglm.Adb
+import com.autoglm.app.Adb
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID

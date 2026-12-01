@@ -1,4 +1,4 @@
-package com.example.autoglm.ui.theme
+package com.autoglm.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 

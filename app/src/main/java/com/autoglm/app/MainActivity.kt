@@ -1,4 +1,4 @@
-package com.example.autoglm
+package com.autoglm.app
 
 import android.Manifest
 import android.content.Context
@@ -25,11 +25,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.example.autoglm.adb.AdbPairingService
-import com.example.autoglm.adb.AdbPairingState
-import com.example.autoglm.agent.AgentForegroundService
-import com.example.autoglm.agent.AgentServiceState
-import com.example.autoglm.ui.theme.PythonTheme
+import com.autoglm.app.adb.AdbPairingService
+import com.autoglm.app.adb.AdbPairingState
+import com.autoglm.app.agent.AgentForegroundService
+import com.autoglm.app.agent.AgentServiceState
+import com.autoglm.app.ui.theme.AutoGLMTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            PythonTheme {
+            AutoGLMTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     AgentRunnerScreen(
                         modifier = Modifier.padding(innerPadding)
@@ -77,7 +77,7 @@ private fun openDeveloperOptions(context: Context) {
 fun AgentRunnerScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sharedPrefs = remember { context.getSharedPreferences("python_agent_prefs", Context.MODE_PRIVATE) }
+    val sharedPrefs = remember { context.getSharedPreferences("autoglm_prefs", Context.MODE_PRIVATE) }
 
     var logText by remember { mutableStateOf("") }
     val isRunning by AgentServiceState.isRunning.collectAsState()

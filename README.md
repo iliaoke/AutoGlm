@@ -99,7 +99,7 @@ AutoGlm/
 │   ├── build.gradle.kts               # Android / Compose / OkHttp / R8 配置
 │   └── src/main/
 │       ├── AndroidManifest.xml
-│       ├── java/com/example/python/
+│       ├── java/com/autoglm/app/
 │       │   ├── MainActivity.kt        # Compose 界面
 │       │   ├── Adb.kt                 # 封装 libadb.so（带超时保护与环境变量）
 │       │   ├── adb/

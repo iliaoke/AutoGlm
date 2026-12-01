@@ -1,4 +1,4 @@
-package com.example.autoglm.agent
+package com.autoglm.app.agent
 
 import java.time.DayOfWeek
 import java.time.LocalDate
