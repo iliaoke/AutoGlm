@@ -53,19 +53,25 @@ class AgentForegroundService : Service() {
         private const val EXTRA_MODEL = "extra_model"
         private const val EXTRA_API_KEY = "extra_api_key"
         private const val EXTRA_TASK = "extra_task"
+        private const val EXTRA_MAX_STEPS = "extra_max_steps"
+        private const val EXTRA_TEMPERATURE = "extra_temperature"
 
         fun startIntent(
             context: Context,
             baseUrl: String,
             model: String,
             apiKey: String,
-            task: String
+            task: String,
+            maxSteps: Int = 50,
+            temperature: Double = 0.0
         ): Intent = Intent(context, AgentForegroundService::class.java).apply {
             action = ACTION_START
             putExtra(EXTRA_BASE_URL, baseUrl)
             putExtra(EXTRA_MODEL, model)
             putExtra(EXTRA_API_KEY, apiKey)
             putExtra(EXTRA_TASK, task)
+            putExtra(EXTRA_MAX_STEPS, maxSteps)
+            putExtra(EXTRA_TEMPERATURE, temperature)
         }
 
         fun stopIntent(context: Context): Intent =
@@ -90,7 +96,9 @@ class AgentForegroundService : Service() {
                 val model = intent.getStringExtra(EXTRA_MODEL).orEmpty()
                 val apiKey = intent.getStringExtra(EXTRA_API_KEY).orEmpty()
                 val task = intent.getStringExtra(EXTRA_TASK).orEmpty()
-                startAgentTask(baseUrl, model, apiKey, task)
+                val maxSteps = intent.getIntExtra(EXTRA_MAX_STEPS, 50)
+                val temperature = intent.getDoubleExtra(EXTRA_TEMPERATURE, 0.0)
+                startAgentTask(baseUrl, model, apiKey, task, maxSteps, temperature)
             }
             ACTION_STOP -> {
                 AgentServiceState.emitLog("正在请求停止任务...\n")
@@ -112,7 +120,14 @@ class AgentForegroundService : Service() {
         }
     }
 
-    private fun startAgentTask(baseUrl: String, model: String, apiKey: String, task: String) {
+    private fun startAgentTask(
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        task: String,
+        maxSteps: Int,
+        temperature: Double
+    ) {
         if (runJob?.isActive == true) {
             AgentServiceState.emitLog("已有任务正在运行中\n")
             return
@@ -127,8 +142,10 @@ class AgentForegroundService : Service() {
             modelConfig = ModelConfig(
                 baseUrl = baseUrl,
                 apiKey = apiKey,
-                modelName = model
+                modelName = model,
+                temperature = temperature
             ),
+            maxSteps = maxSteps,
             onLog = { msg -> AgentServiceState.emitLog(msg) }
         )
         currentAgent = agent
@@ -140,12 +157,24 @@ class AgentForegroundService : Service() {
             }
             try {
                 val result = agent.run(task)
+                val status = when {
+                    result.contains("已被用户停止") -> "stopped"
+                    result.startsWith("错误") || result.startsWith("模型请求失败") -> "error"
+                    else -> "completed"
+                }
+                com.autoglm.app.AppPreferences.addHistory(applicationContext, task, status, result)
                 AgentServiceState.emitLog("任务结束：\n$result\n")
                 notificationManager.notify(
                     NOTIFICATION_ID,
                     buildResultNotification("AutoGLM 任务结束", result)
                 )
             } catch (e: Exception) {
+                com.autoglm.app.AppPreferences.addHistory(
+                    applicationContext,
+                    task,
+                    "error",
+                    e.message ?: "未知错误"
+                )
                 AgentServiceState.emitLog("运行错误：\n${e.message}\n")
                 notificationManager.notify(
                     NOTIFICATION_ID,

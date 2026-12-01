@@ -33,7 +33,11 @@ object MessageBuilder {
     fun createSystemMessage(content: String): JSONObject =
         JSONObject().put("role", "system").put("content", content)
 
-    fun createUserMessage(text: String, imageBase64: String? = null): JSONObject {
+    fun createUserMessage(
+        text: String,
+        imageBase64: String? = null,
+        mimeType: String = "image/jpeg"
+    ): JSONObject {
         val contentArray = JSONArray()
         if (!imageBase64.isNullOrBlank()) {
             contentArray.put(
@@ -41,7 +45,7 @@ object MessageBuilder {
                     .put("type", "image_url")
                     .put(
                         "image_url",
-                        JSONObject().put("url", "data:image/png;base64,$imageBase64")
+                        JSONObject().put("url", "data:$mimeType;base64,$imageBase64")
                     )
             )
         }
@@ -85,6 +89,40 @@ class ModelClient(private val config: ModelConfig) {
 
     fun cancel() {
         currentCall?.cancel()
+    }
+
+    fun testConnection(): Result<String> {
+        val startMs = System.currentTimeMillis()
+        val endpoint = config.baseUrl.trimEnd('/') + "/chat/completions"
+        val messagesArray = JSONArray().put(
+            JSONObject().put("role", "user").put("content", "ping")
+        )
+        val bodyJson = JSONObject()
+            .put("model", config.modelName)
+            .put("messages", messagesArray)
+            .put("max_tokens", 8)
+            .put("stream", false)
+
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer ${config.apiKey}")
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toString().toRequestBody(jsonMediaType))
+            .build()
+
+        return try {
+            client.newCall(request).execute().use { response ->
+                val elapsed = System.currentTimeMillis() - startMs
+                if (response.isSuccessful) {
+                    Result.success("连接成功 (${elapsed}ms)")
+                } else {
+                    val err = response.body.string().take(160)
+                    Result.failure(IOException("HTTP ${response.code}: $err"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     fun request(

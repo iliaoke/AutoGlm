@@ -14,7 +14,8 @@ data class Screenshot(
     val base64Data: String,
     val width: Int,
     val height: Int,
-    val isSensitive: Boolean = false
+    val isSensitive: Boolean = false,
+    val mimeType: String = "image/jpeg"
 )
 
 class AdbDevice(
@@ -71,13 +72,36 @@ class AdbDevice(
             }
 
             val bytes = tempFile.readBytes()
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            val width = if (opts.outWidth > 0) opts.outWidth else 1080
-            val height = if (opts.outHeight > 0) opts.outHeight else 2400
-            val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val originalBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: return createFallbackScreenshot(isSensitive = false)
 
-            Screenshot(base64Data = b64, width = width, height = height, isSensitive = false)
+            val width = if (originalBitmap.width > 0) originalBitmap.width else 1080
+            val height = if (originalBitmap.height > 0) originalBitmap.height else 2400
+
+            val maxSide = 1280
+            val scaledBitmap = if (maxOf(width, height) > maxSide) {
+                val scale = maxSide.toFloat() / maxOf(width, height).toFloat()
+                val targetW = (width * scale).toInt().coerceAtLeast(1)
+                val targetH = (height * scale).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(originalBitmap, targetW, targetH, true).also {
+                    if (it !== originalBitmap) originalBitmap.recycle()
+                }
+            } else {
+                originalBitmap
+            }
+
+            val baos = ByteArrayOutputStream()
+            scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 80, baos)
+            scaledBitmap.recycle()
+            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+
+            Screenshot(
+                base64Data = b64,
+                width = width,
+                height = height,
+                isSensitive = false,
+                mimeType = "image/jpeg"
+            )
         } catch (_: Exception) {
             createFallbackScreenshot(isSensitive = false)
         } finally {
@@ -94,7 +118,7 @@ class AdbDevice(
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
         bitmap.recycle()
         val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-        return Screenshot(base64Data = b64, width = width, height = height, isSensitive = isSensitive)
+        return Screenshot(base64Data = b64, width = width, height = height, isSensitive = isSensitive, mimeType = "image/png")
     }
 
     fun tap(x: Int, y: Int, delayMs: Long = 1000L) {
@@ -199,5 +223,14 @@ class AdbDevice(
         if (ime.isNotBlank()) {
             Adb.exec(context, prefix() + listOf("shell", "ime", "set", ime))
         }
+    }
+
+    fun isAdbKeyboardEnabled(): Boolean {
+        val output = Adb.exec(
+            context,
+            prefix() + listOf("shell", "ime", "list", "-s"),
+            timeoutSeconds = 8L
+        )
+        return "com.android.adbkeyboard/.AdbIME" in output
     }
 }

@@ -55,14 +55,16 @@ class PhoneAgent(
                 messages.add(
                     MessageBuilder.createUserMessage(
                         text = "$task\n\n$screenInfo",
-                        imageBase64 = screenshot.base64Data
+                        imageBase64 = screenshot.base64Data,
+                        mimeType = screenshot.mimeType
                     )
                 )
             } else {
                 messages.add(
                     MessageBuilder.createUserMessage(
                         text = "** Screen Info **\n\n$screenInfo",
-                        imageBase64 = screenshot.base64Data
+                        imageBase64 = screenshot.base64Data,
+                        mimeType = screenshot.mimeType
                     )
                 )
             }
