@@ -37,7 +37,7 @@
 | 手机系统 | Android 10+（`minSdk 29`），推荐使用 Android 11+（系统原生支持无线调试配对码） |
 | CPU 架构 | `arm64-v8a` |
 | 网络 | 手机需连接 WiFi（系统无线调试要求），并能访问模型 API |
-| 输入法 | 需要输入文字时，建议安装并启用 [ADB Keyboard](https://github.com/senzhk/ADBKeyBoard) |
+| 输入法 | 需要输入文字时，建议安装并启用 [ADB Keyboard](https://github.com/senzhk/ADBKeyBoard/releases) |
 
 ## 使用方法
 
