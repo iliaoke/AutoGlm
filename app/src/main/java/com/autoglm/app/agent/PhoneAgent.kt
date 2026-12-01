@@ -8,6 +8,7 @@ class PhoneAgent(
     private val context: Context,
     private val modelConfig: ModelConfig,
     private val maxSteps: Int = 100,
+    private val customRules: String = "",
     private val onLog: (String) -> Unit,
     private val onStatusChange: (String) -> Unit = {},
     private val onBeforeScreenshot: () -> Unit = {},
@@ -118,7 +119,7 @@ class PhoneAgent(
             val screenInfo = MessageBuilder.buildScreenInfo(currentApp)
 
             if (step == 1) {
-                messages.add(MessageBuilder.createSystemMessage(Prompts.buildSystemPrompt()))
+                messages.add(MessageBuilder.createSystemMessage(Prompts.buildSystemPrompt(customRules)))
                 messages.add(
                     MessageBuilder.createUserMessage(
                         text = "$task\n\n$screenInfo",

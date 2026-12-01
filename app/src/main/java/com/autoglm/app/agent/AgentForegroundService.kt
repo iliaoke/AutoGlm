@@ -82,6 +82,7 @@ class AgentForegroundService : Service() {
         private const val EXTRA_MODEL = "extra_model"
         private const val EXTRA_API_KEY = "extra_api_key"
         private const val EXTRA_TASK = "extra_task"
+        private const val EXTRA_CUSTOM_RULES = "extra_custom_rules"
         private const val EXTRA_MAX_STEPS = "extra_max_steps"
         private const val EXTRA_TEMPERATURE = "extra_temperature"
 
@@ -91,6 +92,7 @@ class AgentForegroundService : Service() {
             model: String,
             apiKey: String,
             task: String,
+            customRules: String = "",
             maxSteps: Int = 50,
             temperature: Double = 0.0
         ): Intent = Intent(context, AgentForegroundService::class.java).apply {
@@ -99,6 +101,7 @@ class AgentForegroundService : Service() {
             putExtra(EXTRA_MODEL, model)
             putExtra(EXTRA_API_KEY, apiKey)
             putExtra(EXTRA_TASK, task)
+            putExtra(EXTRA_CUSTOM_RULES, customRules)
             putExtra(EXTRA_MAX_STEPS, maxSteps)
             putExtra(EXTRA_TEMPERATURE, temperature)
         }
@@ -172,9 +175,10 @@ class AgentForegroundService : Service() {
                 val model = intent.getStringExtra(EXTRA_MODEL).orEmpty()
                 val apiKey = intent.getStringExtra(EXTRA_API_KEY).orEmpty()
                 val task = intent.getStringExtra(EXTRA_TASK).orEmpty()
+                val customRules = intent.getStringExtra(EXTRA_CUSTOM_RULES).orEmpty()
                 val maxSteps = intent.getIntExtra(EXTRA_MAX_STEPS, 50)
                 val temperature = intent.getDoubleExtra(EXTRA_TEMPERATURE, 0.0)
-                startAgentTask(baseUrl, model, apiKey, task, maxSteps, temperature)
+                startAgentTask(baseUrl, model, apiKey, task, customRules, maxSteps, temperature)
             }
             ACTION_STOP -> {
                 AgentServiceState.emitLog("正在请求停止任务...\n")
@@ -204,6 +208,7 @@ class AgentForegroundService : Service() {
         model: String,
         apiKey: String,
         task: String,
+        customRules: String,
         maxSteps: Int,
         temperature: Double
     ) {
@@ -228,6 +233,7 @@ class AgentForegroundService : Service() {
                 temperature = temperature
             ),
             maxSteps = maxSteps,
+            customRules = customRules,
             onLog = { msg ->
                 AgentServiceState.emitLog(msg)
                 overlayManager?.appendProcessLog(msg)

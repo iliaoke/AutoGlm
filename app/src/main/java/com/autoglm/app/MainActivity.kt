@@ -73,6 +73,12 @@ private val QUICK_TASK_TEMPLATES = listOf(
     "打开设置查看电池电量"
 )
 
+private val QUICK_RULE_TEMPLATES = listOf(
+    "不要点击支付或确认付款",
+    "遇到登录/验证码请使用 Take_over",
+    "回复语气自然简短"
+)
+
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -159,6 +165,7 @@ fun AutoGlmApp() {
     var modelName by remember { mutableStateOf(AppPreferences.getModelName(context)) }
     var apiKey by remember { mutableStateOf(AppPreferences.getApiKey(context)) }
     var taskInput by remember { mutableStateOf(AppPreferences.getTaskInput(context)) }
+    var customRules by remember { mutableStateOf(AppPreferences.getCustomRules(context)) }
     var maxSteps by remember { mutableIntStateOf(AppPreferences.getMaxSteps(context)) }
     var temperature by remember { mutableFloatStateOf(AppPreferences.getTemperature(context)) }
 
@@ -324,6 +331,11 @@ fun AutoGlmApp() {
                         taskInput = it
                         AppPreferences.setTaskInput(context, it)
                     },
+                    customRules = customRules,
+                    onCustomRulesChange = {
+                        customRules = it
+                        AppPreferences.setCustomRules(context, it)
+                    },
                     isRunning = isRunning,
                     isPaused = isPaused,
                     takeOverMessage = takeOverMessage,
@@ -361,6 +373,7 @@ fun AutoGlmApp() {
                                 model = modelName,
                                 apiKey = apiKey,
                                 task = taskInput,
+                                customRules = customRules,
                                 maxSteps = maxSteps,
                                 temperature = temperature.toDouble()
                             )
@@ -451,6 +464,8 @@ private fun HomeTab(
     onlineDevices: List<String>,
     taskInput: String,
     onTaskInputChange: (String) -> Unit,
+    customRules: String,
+    onCustomRulesChange: (String) -> Unit,
     isRunning: Boolean,
     isPaused: Boolean,
     takeOverMessage: String?,
@@ -465,6 +480,7 @@ private fun HomeTab(
     onStopTask: () -> Unit
 ) {
     val logScrollState = rememberScrollState()
+    var showRulesEditor by remember { mutableStateOf(customRules.isNotBlank()) }
 
     LaunchedEffect(logText) {
         logScrollState.animateScrollTo(logScrollState.maxValue)
@@ -537,6 +553,60 @@ private fun HomeTab(
                             onClick = { onTaskInputChange(template) },
                             label = { Text(template, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = { showRulesEditor = !showRulesEditor },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            if (showRulesEditor) "收起本次规则/注意事项"
+                            else if (customRules.isNotBlank()) "本次规则/注意事项（已填写）"
+                            else "+ 添加本次规则/注意事项"
+                        )
+                    }
+                    if (showRulesEditor && customRules.isNotBlank()) {
+                        TextButton(
+                            onClick = { onCustomRulesChange("") },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                        ) {
+                            Text("清空")
+                        }
+                    }
+                }
+                if (showRulesEditor) {
+                    OutlinedTextField(
+                        value = customRules,
+                        onValueChange = onCustomRulesChange,
+                        label = { Text("本次规则 / 注意事项（可选）") },
+                        placeholder = { Text("例如：不要点付款、遇到验证码请人工接管...") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 1,
+                        maxLines = 3
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        QUICK_RULE_TEMPLATES.forEach { rule ->
+                            SuggestionChip(
+                                onClick = {
+                                    val updated = if (customRules.isBlank()) rule
+                                    else if (rule in customRules) customRules
+                                    else "$customRules\n$rule"
+                                    onCustomRulesChange(updated)
+                                },
+                                label = { Text(rule, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))

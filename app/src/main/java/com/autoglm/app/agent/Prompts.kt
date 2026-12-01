@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 object Prompts {
-    fun buildSystemPrompt(): String {
+    fun buildSystemPrompt(customRules: String = ""): String {
         val today = LocalDate.now()
         val weekday = when (today.dayOfWeek) {
             DayOfWeek.MONDAY -> "星期一"
@@ -17,7 +17,12 @@ object Prompts {
             DayOfWeek.SUNDAY -> "星期日"
         }
         val formattedDate = today.format(DateTimeFormatter.ofPattern("yyyy年MM月dd日")) + " " + weekday
-        return "今天的日期是: $formattedDate\n" + SYSTEM_PROMPT_BODY
+        val base = "今天的日期是: $formattedDate\n" + SYSTEM_PROMPT_BODY
+        return if (customRules.isNotBlank()) {
+            "$base\n\n用户本次操作附加规则与注意事项（必须严格遵守）：\n${customRules.trim()}"
+        } else {
+            base
+        }
     }
 
     private const val SYSTEM_PROMPT_BODY = """你是一个智能体分析专家，可以根据操作历史和当前状态图执行一系列操作来完成任务。

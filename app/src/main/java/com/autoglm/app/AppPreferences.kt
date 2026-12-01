@@ -35,6 +35,7 @@ object AppPreferences {
     private const val KEY_MODEL_NAME = "modelName"
     private const val KEY_API_KEY = "apiKey"
     private const val KEY_TASK_INPUT = "taskInput"
+    private const val KEY_CUSTOM_RULES = "customRules"
     private const val KEY_MAX_STEPS = "maxSteps"
     private const val KEY_TEMPERATURE = "temperature"
     private const val KEY_HISTORY = "taskHistory"
@@ -70,6 +71,13 @@ object AppPreferences {
 
     fun setTaskInput(context: Context, value: String) {
         prefs(context).edit().putString(KEY_TASK_INPUT, value).apply()
+    }
+
+    fun getCustomRules(context: Context): String =
+        prefs(context).getString(KEY_CUSTOM_RULES, "") ?: ""
+
+    fun setCustomRules(context: Context, value: String) {
+        prefs(context).edit().putString(KEY_CUSTOM_RULES, value).apply()
     }
 
     fun getMaxSteps(context: Context): Int =
