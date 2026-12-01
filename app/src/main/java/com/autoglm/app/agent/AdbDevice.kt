@@ -180,13 +180,31 @@ class AdbDevice(
 
     fun launchApp(appName: String, delayMs: Long = 1000L): Boolean {
         val pkg = AppPackages.getPackageName(appName) ?: return false
-        Adb.exec(
+        val resolveOut = Adb.exec(
             context,
-            prefix() + listOf(
-                "shell", "monkey", "-p", pkg,
-                "-c", "android.intent.category.LAUNCHER", "1"
-            )
+            prefix() + listOf("shell", "cmd", "package", "resolve-activity", "--brief", pkg),
+            timeoutSeconds = 8L
         )
+        val component = resolveOut.lines()
+            .map { it.trim() }
+            .lastOrNull { it.contains("/") && !it.startsWith("priority=") }
+
+        if (!component.isNullOrBlank()) {
+            Adb.exec(
+                context,
+                prefix() + listOf("shell", "am", "start", "-n", component)
+            )
+        } else {
+            Adb.exec(
+                context,
+                prefix() + listOf(
+                    "shell", "am", "start",
+                    "-a", "android.intent.action.MAIN",
+                    "-c", "android.intent.category.LAUNCHER",
+                    pkg
+                )
+            )
+        }
         Thread.sleep(delayMs)
         return true
     }
