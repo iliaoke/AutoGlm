@@ -110,12 +110,10 @@ class PhoneAgent(
             onLog("\n" + "=".repeat(40) + "\n")
             onLog("📍 第 $step 步\n")
 
-            onBeforeScreenshot()
-            val screenshot = try {
-                device.getScreenshot()
-            } finally {
-                onAfterScreenshot()
-            }
+            val screenshot = device.getScreenshot(
+                onBeforeScreencap = onBeforeScreenshot,
+                onAfterScreencap = onAfterScreenshot
+            )
             val currentApp = device.getCurrentApp()
             val screenInfo = MessageBuilder.buildScreenInfo(currentApp)
 

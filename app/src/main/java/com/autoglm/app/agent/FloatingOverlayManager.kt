@@ -279,6 +279,12 @@ class FloatingOverlayManager(
         }
     }
 
+    fun setVisibleForScreenshot(visible: Boolean) {
+        mainHandler.post {
+            rootView?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
     fun dismiss() {
         mainHandler.post {
             if (isShown && rootView != null) {

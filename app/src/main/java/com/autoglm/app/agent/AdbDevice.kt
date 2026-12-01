@@ -56,14 +56,22 @@ class AdbDevice(
         return "System Home"
     }
 
-    fun getScreenshot(): Screenshot {
+    fun getScreenshot(
+        onBeforeScreencap: () -> Unit = {},
+        onAfterScreencap: () -> Unit = {}
+    ): Screenshot {
         val tempFile = File(context.cacheDir, "screenshot_${UUID.randomUUID()}.png")
         return try {
-            val capOut = Adb.exec(
-                context,
-                prefix() + listOf("shell", "screencap", "-p", "/sdcard/tmp.png"),
-                timeoutSeconds = 10L
-            )
+            onBeforeScreencap()
+            val capOut = try {
+                Adb.exec(
+                    context,
+                    prefix() + listOf("shell", "screencap", "-p", "/sdcard/tmp.png"),
+                    timeoutSeconds = 10L
+                )
+            } finally {
+                onAfterScreencap()
+            }
             if ("Status: -1" in capOut || "Failed" in capOut) {
                 return createFallbackScreenshot(isSensitive = true)
             }
