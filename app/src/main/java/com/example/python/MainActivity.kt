@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,8 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.autoglm.adb.AdbPairingService
 import com.example.autoglm.adb.AdbPairingState
-import com.example.autoglm.agent.ModelConfig
-import com.example.autoglm.agent.PhoneAgent
+import com.example.autoglm.agent.AgentForegroundService
+import com.example.autoglm.agent.AgentServiceState
 import com.example.autoglm.ui.theme.PythonTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,12 +75,10 @@ fun AgentRunnerScreen(modifier: Modifier = Modifier) {
     val sharedPrefs = remember { context.getSharedPreferences("python_agent_prefs", Context.MODE_PRIVATE) }
 
     var logText by remember { mutableStateOf("") }
-    var isRunning by remember { mutableStateOf(false) }
-    var currentAgent by remember { mutableStateOf<PhoneAgent?>(null) }
+    val isRunning by AgentServiceState.isRunning.collectAsState()
     val pairingStatus by AdbPairingState.status.collectAsState()
     val scrollState = rememberScrollState()
 
-    var showBatteryDialog by remember { mutableStateOf(false) }
     var showStorageDialog by remember { mutableStateOf(false) }
 
     // 线程安全且带长度上限的日志追加函数
@@ -121,21 +118,20 @@ fun AgentRunnerScreen(modifier: Modifier = Modifier) {
         sharedPrefs.edit().putString(key, value).apply()
     }
 
-    // 收集来自 AdbPairingService 的实时日志
+    // 收集来自 AdbPairingService 和 AgentForegroundService 的实时日志
     LaunchedEffect(Unit) {
-        AdbPairingState.logs.collect { msg ->
-            appendLog(msg)
+        launch {
+            AdbPairingState.logs.collect { msg -> appendLog(msg) }
+        }
+        launch {
+            AgentServiceState.logs.collect { msg -> appendLog(msg) }
         }
     }
 
-    // 1. 启动即检查所有文件访问权限 & 电池白名单
+    // 启动即检查所有文件访问权限（libadb.so 写入 /sdcard/adb.*.log 所需）
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
             showStorageDialog = true
-        }
-        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
-            showBatteryDialog = true
         }
     }
 
@@ -155,26 +151,6 @@ fun AgentRunnerScreen(modifier: Modifier = Modifier) {
             },
             dismissButton = {
                 TextButton(onClick = { showStorageDialog = false }) { Text("以后再说") }
-            }
-        )
-    }
-
-    if (showBatteryDialog) {
-        AlertDialog(
-            onDismissRequest = { showBatteryDialog = false },
-            title = { Text("后台运行保护") },
-            text = { Text("为了保证 AI 自动化脚本在切换应用后不被系统冻结，请允许应用忽略电池优化。") },
-            confirmButton = {
-                Button(onClick = {
-                    showBatteryDialog = false
-                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                    }
-                    context.startActivity(intent)
-                }) { Text("立即设置") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBatteryDialog = false }) { Text("以后再说") }
             }
         )
     }
@@ -289,36 +265,16 @@ fun AgentRunnerScreen(modifier: Modifier = Modifier) {
                         appendLog("请先填写 API Key\n")
                         return@Button
                     }
-                    isRunning = true
-                    appendLog("开始执行 AI 任务...\n")
-                    val agent = PhoneAgent(
-                        context = context,
-                        modelConfig = ModelConfig(
+                    ContextCompat.startForegroundService(
+                        context,
+                        AgentForegroundService.startIntent(
+                            context = context,
                             baseUrl = baseUrl,
+                            model = modelName,
                             apiKey = apiKey,
-                            modelName = modelName
-                        ),
-                        onLog = appendLog
+                            task = taskInput
+                        )
                     )
-                    currentAgent = agent
-                    scope.launch(Dispatchers.IO) {
-                        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-                        val wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AutoGLM:Run").apply {
-                            acquire(15 * 60 * 1000L)
-                        }
-                        try {
-                            val result = agent.run(taskInput)
-                            appendLog("任务结束：\n$result\n")
-                        } catch (e: Exception) {
-                            appendLog("运行错误：\n${e.message}\n")
-                        } finally {
-                            if (wakeLock.isHeld) wakeLock.release()
-                            withContext(Dispatchers.Main) {
-                                currentAgent = null
-                                isRunning = false
-                            }
-                        }
-                    }
                 },
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
@@ -330,8 +286,7 @@ fun AgentRunnerScreen(modifier: Modifier = Modifier) {
             if (isRunning) {
                 OutlinedButton(
                     onClick = {
-                        appendLog("正在请求停止任务...\n")
-                        currentAgent?.requestStop()
+                        context.startService(AgentForegroundService.stopIntent(context))
                     }
                 ) {
                     Text("停止")
