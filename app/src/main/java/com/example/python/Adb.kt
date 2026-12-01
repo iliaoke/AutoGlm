@@ -18,6 +18,11 @@ object Adb {
         val adbPath = File(ctx.applicationInfo.nativeLibraryDir, "libadb.so").absolutePath
 
         val process = ProcessBuilder(listOf(adbPath) + args)
+            .apply {
+                val env = environment()
+                env["HOME"] = ctx.filesDir.absolutePath
+                env["TMPDIR"] = ctx.cacheDir.absolutePath
+            }
             .redirectErrorStream(true)
             .start()
 
