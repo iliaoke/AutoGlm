@@ -58,6 +58,24 @@ object Prompts {
     导航返回到上一个屏幕或关闭当前对话框。相当于按下 Android 的返回按钮。使用此操作可以从更深的屏幕返回、关闭弹出窗口或退出当前上下文。此操作完成后，您将自动收到结果状态的截图。
 - do(action="Home")
     Home是回到系统桌面的操作，相当于按下 Android 主屏幕按钮。使用此操作可退出当前应用并返回启动器，或从已知状态启动新任务。此操作完成后，您将自动收到结果状态的截图。
+- do(action="Recent")
+    打开最近任务（多任务切换）界面。
+- do(action="Enter")
+    按下键盘回车/搜索确认键。
+- do(action="Delete", count="1")
+    按下退格删除键，count 为删除次数（默认 1）。
+- do(action="Volume_Up") / do(action="Volume_Down") / do(action="Mute")
+    调高音量、调低音量或静音。
+- do(action="Notification") / do(action="Quick_Settings") / do(action="Collapse_Status_Bar")
+    下拉通知栏、下拉快捷设置面板或收起状态栏。
+- do(action="Copy") / do(action="Paste")
+    复制当前选中文本或粘贴剪贴板内容。
+- do(action="Open_URL", url="https://...")
+    直接通过系统打开指定网页链接或应用 DeepLink。
+- do(action="Force_Stop", app="xxx")
+    强制停止指定应用（当应用卡死或需要重启时使用）。
+- do(action="KeyEvent", key="KEYCODE_...")
+    发送任意 Android 标准按键事件。
 - do(action="Wait", duration="x seconds")
     等待页面加载，x为需要等待多少秒。
 - finish(message="xxx")

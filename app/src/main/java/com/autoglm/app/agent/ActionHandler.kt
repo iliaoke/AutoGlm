@@ -91,6 +91,73 @@ class ActionHandler(
                     device.home()
                     ActionResult(true, false)
                 }
+                "Recent", "App_Switch" -> {
+                    device.recentApps()
+                    ActionResult(true, false)
+                }
+                "Enter" -> {
+                    device.enter()
+                    ActionResult(true, false)
+                }
+                "Delete", "Backspace" -> {
+                    val count = (action.params["count"] as? String)?.toIntOrNull() ?: 1
+                    device.deleteKey(count)
+                    ActionResult(true, false)
+                }
+                "Volume_Up" -> {
+                    device.volumeUp()
+                    ActionResult(true, false)
+                }
+                "Volume_Down" -> {
+                    device.volumeDown()
+                    ActionResult(true, false)
+                }
+                "Mute" -> {
+                    device.volumeMute()
+                    ActionResult(true, false)
+                }
+                "Power" -> {
+                    device.power()
+                    ActionResult(true, false)
+                }
+                "Copy" -> {
+                    device.copy()
+                    ActionResult(true, false)
+                }
+                "Paste" -> {
+                    device.paste()
+                    ActionResult(true, false)
+                }
+                "Notification" -> {
+                    device.expandNotifications()
+                    ActionResult(true, false)
+                }
+                "Quick_Settings" -> {
+                    device.expandQuickSettings()
+                    ActionResult(true, false)
+                }
+                "Collapse_Status_Bar" -> {
+                    device.collapseStatusBar()
+                    ActionResult(true, false)
+                }
+                "Open_URL" -> {
+                    val url = action.params["url"] as? String
+                        ?: return ActionResult(false, false, "No URL specified")
+                    device.openUrl(url)
+                    ActionResult(true, false)
+                }
+                "Force_Stop" -> {
+                    val appName = action.params["app"] as? String
+                        ?: return ActionResult(false, false, "No app name specified")
+                    val ok = device.forceStopApp(appName)
+                    if (ok) ActionResult(true, false) else ActionResult(false, false, "App not found: $appName")
+                }
+                "KeyEvent" -> {
+                    val key = action.params["key"] as? String
+                        ?: return ActionResult(false, false, "No key specified")
+                    device.keyEvent(key)
+                    ActionResult(true, false)
+                }
                 "Wait" -> handleWait(action.params)
                 "Take_over" -> {
                     val msg = action.params["message"] as? String ?: "需要人工接管（如登录/验证码/支付）"

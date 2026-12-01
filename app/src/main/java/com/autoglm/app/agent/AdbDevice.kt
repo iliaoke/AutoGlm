@@ -186,6 +186,71 @@ class AdbDevice(
         Thread.sleep(delayMs)
     }
 
+    fun recentApps(delayMs: Long = 800L) {
+        Adb.exec(context, prefix() + listOf("shell", "input", "keyevent", "KEYCODE_APP_SWITCH"))
+        Thread.sleep(delayMs)
+    }
+
+    fun enter(delayMs: Long = 600L) {
+        Adb.exec(context, prefix() + listOf("shell", "input", "keyevent", "KEYCODE_ENTER"))
+        Thread.sleep(delayMs)
+    }
+
+    fun deleteKey(count: Int = 1, delayMs: Long = 400L) {
+        val safeCount = count.coerceIn(1, 50)
+        repeat(safeCount) {
+            Adb.exec(context, prefix() + listOf("shell", "input", "keyevent", "KEYCODE_DEL"))
+        }
+        Thread.sleep(delayMs)
+    }
+
+    fun keyEvent(keyCode: String, delayMs: Long = 500L) {
+        Adb.exec(context, prefix() + listOf("shell", "input", "keyevent", keyCode))
+        Thread.sleep(delayMs)
+    }
+
+    fun volumeUp(delayMs: Long = 300L) = keyEvent("KEYCODE_VOLUME_UP", delayMs)
+
+    fun volumeDown(delayMs: Long = 300L) = keyEvent("KEYCODE_VOLUME_DOWN", delayMs)
+
+    fun volumeMute(delayMs: Long = 300L) = keyEvent("KEYCODE_VOLUME_MUTE", delayMs)
+
+    fun power(delayMs: Long = 500L) = keyEvent("KEYCODE_POWER", delayMs)
+
+    fun copy(delayMs: Long = 400L) = keyEvent("KEYCODE_COPY", delayMs)
+
+    fun paste(delayMs: Long = 400L) = keyEvent("KEYCODE_PASTE", delayMs)
+
+    fun expandNotifications(delayMs: Long = 600L) {
+        Adb.exec(context, prefix() + listOf("shell", "cmd", "statusbar", "expand-notifications"))
+        Thread.sleep(delayMs)
+    }
+
+    fun expandQuickSettings(delayMs: Long = 600L) {
+        Adb.exec(context, prefix() + listOf("shell", "cmd", "statusbar", "expand-settings"))
+        Thread.sleep(delayMs)
+    }
+
+    fun collapseStatusBar(delayMs: Long = 500L) {
+        Adb.exec(context, prefix() + listOf("shell", "cmd", "statusbar", "collapse"))
+        Thread.sleep(delayMs)
+    }
+
+    fun openUrl(url: String, delayMs: Long = 1200L) {
+        Adb.exec(
+            context,
+            prefix() + listOf("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", url)
+        )
+        Thread.sleep(delayMs)
+    }
+
+    fun forceStopApp(appName: String, delayMs: Long = 600L): Boolean {
+        val pkg = AppPackages.getPackageName(appName) ?: return false
+        Adb.exec(context, prefix() + listOf("shell", "am", "force-stop", pkg))
+        Thread.sleep(delayMs)
+        return true
+    }
+
     fun launchApp(appName: String, delayMs: Long = 1000L): Boolean {
         val pkg = AppPackages.getPackageName(appName) ?: return false
         val resolveOut = Adb.exec(
