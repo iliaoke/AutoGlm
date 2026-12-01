@@ -236,13 +236,6 @@ class AgentForegroundService : Service() {
                 AgentServiceState.setStatusText(status)
                 overlayManager?.updateStatus(status)
             },
-            onBeforeScreenshot = {
-                overlayManager?.setVisibleForScreenshot(false)
-                Thread.sleep(50L)
-            },
-            onAfterScreenshot = {
-                overlayManager?.setVisibleForScreenshot(true)
-            },
             onTakeOverStateChange = { msg ->
                 AgentServiceState.setTakeOverMessage(msg)
                 overlayManager?.setTakeOverMode(msg)
