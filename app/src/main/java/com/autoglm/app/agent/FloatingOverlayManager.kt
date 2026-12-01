@@ -34,7 +34,7 @@ class FloatingOverlayManager(
     private var logScrollView: ScrollView? = null
     private var logTextView: TextView? = null
     private var isShown = false
-    private var isExpanded = true
+    private var isExpanded = false
     private val logBuffer = StringBuilder()
 
     private fun dp(value: Int): Int =
@@ -53,7 +53,7 @@ class FloatingOverlayManager(
             }
 
             logBuffer.clear()
-            isExpanded = true
+            isExpanded = false
 
             val root = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -80,7 +80,7 @@ class FloatingOverlayManager(
             }
 
             val expandBtn = TextView(context).apply {
-                text = "收起"
+                text = "展开"
                 setTextColor(Color.parseColor("#D0BCFF"))
                 textSize = 11f
                 setPadding(dp(8), dp(4), dp(8), dp(4))
@@ -160,6 +160,7 @@ class FloatingOverlayManager(
 
             val scrollView = ScrollView(context).apply {
                 isVerticalScrollBarEnabled = true
+                visibility = View.GONE
                 setPadding(0, dp(6), 0, 0)
                 addView(
                     logTv,
@@ -186,7 +187,7 @@ class FloatingOverlayManager(
             )
 
             val params = WindowManager.LayoutParams(
-                dp(300),
+                dp(280),
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -194,7 +195,7 @@ class FloatingOverlayManager(
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = dp(12)
-                y = dp(84)
+                y = dp(32)
             }
 
             var initialX = 0
