@@ -45,7 +45,6 @@ class AdbPairingService : Service() {
     companion object {
         private const val CHANNEL_ID = "adb_pairing_channel"
         private const val NOTIFICATION_ID = 1001
-        private const val INPUT_NOTIFICATION_ID = 1003
         private const val KEY_PAIRING_CODE = "key_pairing_code"
 
         const val ACTION_START = "com.example.autoglm.action.START_PAIRING"
@@ -116,8 +115,7 @@ class AdbPairingService : Service() {
                 foundPort = port
                 AdbPairingState.emitLog("发现配对服务: 127.0.0.1:$port，请在通知栏输入6位配对码\n")
                 AdbPairingState.updateStatus("已发现配对服务 (127.0.0.1:$port)，请在通知栏输入配对码")
-                notificationManager.cancel(INPUT_NOTIFICATION_ID)
-                notificationManager.notify(INPUT_NOTIFICATION_ID, buildInputCodeNotification("127.0.0.1", port))
+                notificationManager.notify(NOTIFICATION_ID, buildInputCodeNotification("127.0.0.1", port))
             }
         }.also { it.start() }
     }
@@ -136,7 +134,6 @@ class AdbPairingService : Service() {
             return
         }
 
-        notificationManager.cancel(INPUT_NOTIFICATION_ID)
         notificationManager.notify(NOTIFICATION_ID, buildWorkingNotification("正在配对 (127.0.0.1:$port)..."))
         AdbPairingState.updateStatus("正在配对...")
 
@@ -285,7 +282,6 @@ class AdbPairingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        notificationManager.cancel(INPUT_NOTIFICATION_ID)
         stopAllMdns()
         serviceScope.cancel()
         super.onDestroy()
