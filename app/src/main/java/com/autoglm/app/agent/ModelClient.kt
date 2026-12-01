@@ -24,6 +24,7 @@ data class ModelResponse(
     val thinking: String,
     val action: String,
     val rawContent: String,
+    val finishReason: String? = null,
     val timeToFirstToken: Double? = null,
     val timeToThinkingEnd: Double? = null,
     val totalTime: Double = 0.0
@@ -208,6 +209,7 @@ class ModelClient(private val config: ModelConfig) {
         val actionMarkers = listOf("finish(message=", "do(action=")
         var inActionPhase = false
         var firstTokenReceived = false
+        var finishReason: String? = null
 
         val call = client.newCall(request)
         currentCall = call
@@ -233,7 +235,12 @@ class ModelClient(private val config: ModelConfig) {
                         }
                         val choices = chunk.optJSONArray("choices") ?: continue
                         if (choices.length() == 0) continue
-                        val delta = choices.optJSONObject(0)?.optJSONObject("delta") ?: continue
+                        val firstChoice = choices.optJSONObject(0) ?: continue
+                        val reason = firstChoice.optString("finish_reason", "")
+                        if (reason.isNotBlank() && reason != "null") {
+                            finishReason = reason
+                        }
+                        val delta = firstChoice.optJSONObject("delta") ?: continue
                         val content = delta.optString("content", "")
                         if (content.isEmpty()) continue
 
@@ -300,6 +307,7 @@ class ModelClient(private val config: ModelConfig) {
             thinking = thinking,
             action = action,
             rawContent = raw,
+            finishReason = finishReason,
             timeToFirstToken = timeToFirstToken,
             timeToThinkingEnd = timeToThinkingEnd,
             totalTime = totalTime

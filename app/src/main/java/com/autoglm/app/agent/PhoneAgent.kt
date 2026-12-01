@@ -102,6 +102,8 @@ class PhoneAgent(
             isStopRequested = { stopRequested.get() }
         )
 
+        var consecutiveInvalidCount = 0
+
         for (step in 1..maxSteps) {
             if (!awaitIfPaused() || stopRequested.get()) {
                 return "任务已被用户停止"
@@ -150,12 +152,30 @@ class PhoneAgent(
             }
 
             val parsedAction = ActionParser.parse(response.action)
-            onStatusChange("第 $step 步 · ${parsedAction.action ?: parsedAction.metadata}")
-            onLog("🎯 执行动作: ${parsedAction.metadata} ${parsedAction.action.orEmpty()} ${parsedAction.params}\n")
 
             // 移除历史消息中的图片以节省 token 和内存
             val lastIdx = messages.lastIndex
             messages[lastIdx] = MessageBuilder.removeImagesFromMessage(messages[lastIdx])
+
+            if (parsedAction.metadata == "invalid") {
+                consecutiveInvalidCount++
+                val reasonHint = when (response.finishReason) {
+                    "sensitive", "content_filter" -> "触发了模型服务端内容安全过滤（屏幕中可能包含敏感词）"
+                    "length" -> "模型输出达到长度上限被截断"
+                    else -> "模型输出被中途截断或未按格式输出指令 (finish_reason=${response.finishReason ?: "unknown"})"
+                }
+                onLog("⚠️ 第 $step 步未解析到有效动作：$reasonHint\n")
+                if (consecutiveInvalidCount >= 3) {
+                    return "错误：连续 3 次未获取到有效动作（$reasonHint）"
+                }
+                onLog("🔄 1 秒后自动重试...\n")
+                Thread.sleep(1000L)
+                continue
+            }
+            consecutiveInvalidCount = 0
+
+            onStatusChange("第 $step 步 · ${parsedAction.action ?: parsedAction.metadata}")
+            onLog("🎯 执行动作: ${parsedAction.metadata} ${parsedAction.action.orEmpty()} ${parsedAction.params}\n")
 
             val actionResult = actionHandler.execute(parsedAction, screenshot.width, screenshot.height)
 

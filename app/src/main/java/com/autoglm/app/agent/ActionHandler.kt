@@ -61,7 +61,7 @@ object ActionParser {
             )
         }
 
-        return ParsedAction(metadata = "finish", params = mapOf("message" to trimmed))
+        return ParsedAction(metadata = "invalid", params = mapOf("message" to trimmed))
     }
 }
 
