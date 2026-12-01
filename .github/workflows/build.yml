@@ -46,10 +46,10 @@ jobs:
         with:
           packages: ''
 
-      - name: Build Debug & Release APKs
+      - name: Build Release APK
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease
+          ./gradlew assembleRelease --build-cache --configuration-cache --parallel
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           echo "BUILD_TOOLS_DIR=$BUILD_TOOLS_DIR" >> $GITHUB_ENV
 
@@ -80,12 +80,6 @@ jobs:
 
           echo "signedApk=$SIGNED_APK" >> $GITHUB_OUTPUT
 
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: AutoGLM-Debug
-          path: app/build/outputs/apk/debug/*.apk
-
       - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
@@ -102,3 +96,12 @@ jobs:
           generateReleaseNotes: true
           makeLatest: true
           replacesArtifacts: true
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --build-cache --configuration-cache --parallel
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoGLM-Debug
+          path: app/build/outputs/apk/debug/*.apk
