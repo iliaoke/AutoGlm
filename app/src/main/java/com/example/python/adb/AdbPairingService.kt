@@ -109,13 +109,13 @@ class AdbPairingService : Service() {
         AdbPairingState.emitLog("--- 开始监听无线配对服务，请在“无线调试”中点击“使用配对码配对设备” ---\n")
         startForegroundCompat(buildSearchingNotification())
 
-        pairingMdns = AdbMdns(this, AdbMdns.TLS_PAIRING) { host, port ->
-            if (foundHost != host || foundPort != port) {
-                foundHost = host
+        pairingMdns = AdbMdns(this, AdbMdns.TLS_PAIRING) { _, port ->
+            if (foundPort != port) {
+                foundHost = "127.0.0.1"
                 foundPort = port
-                AdbPairingState.emitLog("发现配对服务: $host:$port，请在通知栏输入6位配对码\n")
-                AdbPairingState.updateStatus("已发现配对服务 ($host:$port)，请在通知栏输入配对码")
-                notificationManager.notify(NOTIFICATION_ID, buildInputCodeNotification(host, port))
+                AdbPairingState.emitLog("发现配对服务: 127.0.0.1:$port，请在通知栏输入6位配对码\n")
+                AdbPairingState.updateStatus("已发现配对服务 (127.0.0.1:$port)，请在通知栏输入配对码")
+                notificationManager.notify(NOTIFICATION_ID, buildInputCodeNotification("127.0.0.1", port))
             }
         }.also { it.start() }
     }
