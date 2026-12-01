@@ -260,7 +260,7 @@ class AdbPairingService : Service() {
             .setContentText("点击下方“输入配对码”直接输入 6 位数字")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(Notification.DEFAULT_ALL)
-            .setOngoing(true)
+            .setAutoCancel(false)
             .addAction(replyAction)
             .addAction(stopAction())
             .build()
